@@ -48,6 +48,7 @@ class FilterWatcher : Service() {
             }
             // Spec D1: an automatic bank pause ends when the bank app leaves or after 10 minutes.
             if (LockState(this@FilterWatcher).bankPause != null) passWorker.execute { runCatching { BankPauses.tick(this@FilterWatcher) } }
+            else if (LockState(this@FilterWatcher).devOffForBank) passWorker.execute { runCatching { BankPauses.restoreDevOptions(this@FilterWatcher) } }
             // A pass Android's alarm has not run yet (it can be held back): run it now, so fajr or a window opens on time.
             if (passBusy.compareAndSet(false, true)) passWorker.execute {
                 try {

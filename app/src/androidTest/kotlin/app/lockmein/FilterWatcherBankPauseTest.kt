@@ -65,6 +65,8 @@ class FilterWatcherBankPauseTest {
         state.bankPause = null
         state.bankCapped = null
         state.downForBank = false
+        state.devOffForBank = false
+        shell("settings put global development_settings_enabled 1")
         store.save(LockConfig(dnsHost = "dns.google", watchedApps = setOf("com.android.chrome"), filterPauseApps = setOf(bank)))
         store.protectionActive = true
         store.setupComplete = true
@@ -81,6 +83,8 @@ class FilterWatcherBankPauseTest {
         BankPauses.noGrantForTesting = false
         state.bankPause = null
         state.bankCapped = null
+        state.devOffForBank = false
+        shell("settings put global development_settings_enabled 1")
         shell("am force-stop $bank")
         shell("input keyevent KEYCODE_HOME")
         filterOn()
@@ -122,9 +126,11 @@ class FilterWatcherBankPauseTest {
     fun leavingTheBankAppSwitchesTheFilterBackOn() {
         openBank()
         assertTrue("with the adb grant the pause is automatic", state.bankPause!!.auto)
+        assertFalse("developer options are off while the bank app is in front", BankPauses.devOptionsOn(context))
         shell("input keyevent KEYCODE_HOME")
         waitFor("the filter back on") { FilterService.isListed(context) && state.bankPause == null }
         assertTrue(ended(), ended().contains(BankPause.LEFT))
+        assertTrue("developer options back on when the bank app leaves", BankPauses.devOptionsOn(context))
         waitFor("the watcher counting it on again") { FilterWatcher.filterDownNow == false }
     }
 
@@ -134,6 +140,7 @@ class FilterWatcherBankPauseTest {
         openBank()
         waitFor("the cap") { FilterService.isListed(context) && state.bankPause == null }
         assertTrue(ended(), ended().endsWith(BankPause.CAP))
+        assertTrue("developer options back on at the cap", BankPauses.devOptionsOn(context))
         assertEquals(bank, state.bankCapped)
         assertFalse("no new pause while the same bank app is still in front", BankPauses.shouldPause(context, bank))
     }
@@ -144,6 +151,7 @@ class FilterWatcherBankPauseTest {
         run {
             openBank()
             assertFalse(state.bankPause!!.auto)
+            assertTrue("without the grant developer options are left as they are", BankPauses.devOptionsOn(context))
             shell("input keyevent KEYCODE_HOME")
             Thread.sleep(8_000)
             assertFalse("it cannot switch itself back on", FilterService.isListed(context))
@@ -152,5 +160,23 @@ class FilterWatcherBankPauseTest {
             waitFor("the pause ended by hand") { state.bankPause == null && events.read().any { it.kind == EventKind.BANK_PAUSE_ENDED } }
             assertTrue(ended(), ended().endsWith(BankPause.BY_HAND))
         }
+    }
+
+    @Test
+    fun developerOptionsThatWereOffStayOff() {
+        shell("settings put global development_settings_enabled 0")
+        openBank()
+        shell("input keyevent KEYCODE_HOME")
+        waitFor("the filter back on") { FilterService.isListed(context) && state.bankPause == null }
+        assertFalse("a pause never switches developer options on", BankPauses.devOptionsOn(context))
+    }
+
+    @Test
+    fun aPauseCutShortStillGivesDeveloperOptionsBack() {
+        openBank()
+        assertFalse(BankPauses.devOptionsOn(context))
+        state.bankPause = null // the app killed mid-pause: no end ran
+        waitFor("developer options back on from the watcher's beat", 30_000) { BankPauses.devOptionsOn(context) }
+        assertFalse(state.devOffForBank)
     }
 }

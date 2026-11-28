@@ -22,6 +22,9 @@ import java.time.Duration
  * otherwise; granted once by adb). With it, the filter is switched back on when the bank app leaves (seen with usage access,
  * also granted by adb), when the screen goes off, or after [BankPause.CAP_MS], whichever comes first. Without it, he switches it
  * back on by hand in Accessibility, and the watched apps stay closed until he does.
+ *
+ * Cih also refuses while developer options are on. With the same grant, a pause switches developer options off when they were
+ * on and back on when it ends, however it ends; never on when they were off. Without the grant they are left as they are.
  */
 object BankPauses {
     private const val TAG = "BankPause"
@@ -49,6 +52,7 @@ object BankPauses {
         if (pkg !in config.filterPauseApps || pkg == state.bankCapped || state.bankPause != null) return false
         state.bankPause = BankPause(pkg, System.currentTimeMillis(), canSwitchBackOn(context))
         state.downForBank = true
+        devOptionsOff(context)
         return true
     }
 
@@ -69,8 +73,39 @@ object BankPauses {
     /** Logs the end of [pause] and clears it. */
     fun end(context: Context, pause: BankPause, reason: String) {
         LockState(context).bankPause = null
+        restoreDevOptions(context)
         val took = Reports.hoursMinutes(Duration.ofMillis((System.currentTimeMillis() - pause.startMs).coerceAtLeast(0)))
         EventLog(context).add(EventKind.BANK_PAUSE_ENDED, "${DeviceInventory(context).label(pause.pkg).ifBlank { pause.pkg }}, $took, $reason")
+    }
+
+    /** Developer options as Android has them now (Settings.Global.DEVELOPMENT_SETTINGS_ENABLED). */
+    fun devOptionsOn(context: Context): Boolean =
+        Settings.Global.getInt(context.contentResolver, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) == 1
+
+    /** At the start of a pause: developer options off when they are on and the grant allows it, remembered to switch back on. */
+    private fun devOptionsOff(context: Context) {
+        if (!canSwitchBackOn(context) || !devOptionsOn(context)) return
+        val state = LockState(context)
+        runCatching {
+            state.devOffForBank = true
+            Settings.Global.putInt(context.contentResolver, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0)
+        }.onFailure {
+            Log.w(TAG, "switching developer options off failed", it)
+            state.devOffForBank = false
+        }
+    }
+
+    /**
+     * Developer options back on when a pause switched them off. Called when a pause ends, and on every watcher beat with no
+     * pause running, so a pause cut short (the app killed, the phone restarted) still gives them back.
+     */
+    fun restoreDevOptions(context: Context) {
+        val state = LockState(context)
+        if (!state.devOffForBank || state.bankPause != null) return
+        runCatching {
+            Settings.Global.putInt(context.contentResolver, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 1)
+            state.devOffForBank = false
+        }.onFailure { Log.w(TAG, "switching developer options back on failed", it) }
     }
 
     /** Adds the filter back to Android's enabled accessibility services. Needs WRITE_SECURE_SETTINGS. */

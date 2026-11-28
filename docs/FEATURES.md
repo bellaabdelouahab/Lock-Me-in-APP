@@ -386,3 +386,8 @@ another app has been in front):
 Without the first, the filter is switched back on by hand in Accessibility (the watched apps stay closed until then); without
 the second, it comes back when the screen goes off or at 10 minutes. The grants survive updates. The sealed build locks USB
 debugging, so they are given while it is open (the test build, or before sealing).
+
+Cih also refuses while developer options are on. With the first grant, a pause switches developer options off when they are
+on and back on when the pause ends, however it ends (left the app, screen off, cap, by hand). A pause cut short (the app
+killed, the phone restarted) gives them back on the watcher's next beat. Developer options that were off are never switched
+on, and without the grant they are left as they are.
