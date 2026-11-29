@@ -32,11 +32,25 @@ class FilterWatcherBankPauseTest {
     private val bank = "app.lockmein.testapp"
     private val me = ComponentName(context, FilterService::class.java).flattenToString()
 
+    /**
+     * Runs a shell command. The read of its output is sometimes interrupted when the accessibility state changes under the
+     * test's UiAutomation (the filter switching itself off): every command here is safe to repeat, so it is tried again.
+     */
     private fun shell(cmd: String): String {
-        val ui = runCatching {
-            InstrumentationRegistry.getInstrumentation().getUiAutomation(android.app.UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
-        }.getOrElse { InstrumentationRegistry.getInstrumentation().uiAutomation }
-        return FileInputStream(ui.executeShellCommand(cmd).fileDescriptor).bufferedReader().use { it.readText() }
+        var last: java.io.InterruptedIOException? = null
+        repeat(3) {
+            try {
+                val ui = runCatching {
+                    InstrumentationRegistry.getInstrumentation().getUiAutomation(android.app.UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
+                }.getOrElse { InstrumentationRegistry.getInstrumentation().uiAutomation }
+                return FileInputStream(ui.executeShellCommand(cmd).fileDescriptor).bufferedReader().use { it.readText() }
+            } catch (e: java.io.InterruptedIOException) {
+                last = e
+                Thread.interrupted() // clear the flag, or the next read fails at once
+                Thread.sleep(500)
+            }
+        }
+        throw last!!
     }
 
     private fun waitFor(what: String, timeoutMs: Long = 20_000, check: () -> Boolean) {
