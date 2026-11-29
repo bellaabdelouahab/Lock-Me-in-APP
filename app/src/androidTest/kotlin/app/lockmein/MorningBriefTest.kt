@@ -35,6 +35,10 @@ class MorningBriefTest {
         log.add(UseKind.SCREEN_OFF, "", base.plusSeconds(1_600))
         val wake = day.plusDays(1).atTime(2, 30).atZone(zone).toInstant()
         log.add(UseKind.UNLOCK, "", wake); log.add(UseKind.APP, "com.whatsapp", wake.plusSeconds(5)); log.add(UseKind.SCREEN_OFF, "", wake.plusSeconds(120))
+        // The log writes on its own thread: wait until every line is there.
+        val start = System.currentTimeMillis()
+        while ((log.read(day).count { it.kind == UseKind.BLOCKED } < 300 || log.read(day.plusDays(1)).none { it.at == wake.plusSeconds(120) }) &&
+            System.currentTimeMillis() - start < 10_000) Thread.sleep(100)
         events.add(EventKind.BANK_PAUSE_STARTED, "Simple: screen filter paused", base.plusSeconds(60))
         events.add(EventKind.BANK_PAUSE_ENDED, "Simple, 0 min, left the app (to Launcher)", base.plusSeconds(90))
         events.add(EventKind.APP_QUARANTINED, "Immediate suspend on install: com.pinterest", base.plusSeconds(100))
