@@ -22,15 +22,28 @@ data class BankPause(val pkg: String, val startMs: Long, val auto: Boolean) {
             return runCatching { BankPause(p[0], p[1].toLong(), p[2].toBoolean()) }.getOrNull()
         }
 
+        /** Out of the bank app this long before the pause ends: a dialog, a crash screen or a quick switch is not leaving. */
+        const val LEAVE_GRACE_MS = 5_000L
+
         /**
-         * Why the pause should end now, or null to keep it. [foreground] is the app in front when it is known (null otherwise);
-         * [capMs] is [CAP_MS] except in the emulator tests.
+         * A bank app gone within [QUICK_EXIT_MS] of the pause starting most likely refused to start (its check ran before the
+         * filter was off): the pause waits [RETRY_GRACE_MS] so the next open finds the filter already off (spec B1).
          */
-        fun endReason(pause: BankPause, nowMs: Long, foreground: String?, screenOff: Boolean, capMs: Long = CAP_MS): String? = when {
-            screenOff -> SCREEN_OFF
-            foreground != null && foreground != pause.pkg -> LEFT
-            nowMs - pause.startMs >= capMs -> CAP
-            else -> null
+        const val QUICK_EXIT_MS = 20_000L
+        const val RETRY_GRACE_MS = 30_000L
+
+        /**
+         * Why the pause should end now, or null to keep it. [foreground] is the app in front when it is known (null otherwise),
+         * and [leftAtMs] when it came to the front (null: just now); [capMs] is [CAP_MS] except in the emulator tests.
+         */
+        fun endReason(pause: BankPause, nowMs: Long, foreground: String?, screenOff: Boolean, capMs: Long = CAP_MS, leftAtMs: Long? = null): String? {
+            if (screenOff) return SCREEN_OFF
+            if (foreground != null && foreground != pause.pkg) {
+                val left = leftAtMs ?: nowMs
+                val grace = if (left - pause.startMs < QUICK_EXIT_MS) RETRY_GRACE_MS else LEAVE_GRACE_MS
+                if (nowMs - left >= grace) return LEFT
+            }
+            return if (nowMs - pause.startMs >= capMs) CAP else null
         }
     }
 }

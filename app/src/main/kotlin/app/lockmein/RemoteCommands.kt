@@ -33,6 +33,7 @@ import java.time.ZoneId
 class RemoteCommands(private val context: Context) {
     private val zone: ZoneId = ZoneId.systemDefault()
     private val hms = java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss")
+    private val BRIEF_MAX_CHARS = 8_000
     private val manager by lazy { ChangeManager(context) }
     private val inventory by lazy { DeviceInventory(context) }
     private val events by lazy { EventLog(context) }
@@ -46,6 +47,7 @@ class RemoteCommands(private val context: Context) {
             "status" -> status(now)
             "phone_use" -> phoneUse(s("day")?.let(LocalDate::parse) ?: LocalDate.now(zone))
             "notifications" -> notifications(s("day")?.let(LocalDate::parse) ?: LocalDate.now(zone).minusDays(1), now)
+            "morning_brief" -> morningBrief(s("day")?.let(LocalDate::parse) ?: LocalDate.now(zone).minusDays(1), now)
             "day_scores" -> dayScores(s("day")?.let(LocalDate::parse) ?: LocalDate.now(zone).minusDays(1), now)
             "mood" -> {
                 val end = s("end")?.let(LocalDate::parse) ?: LocalDate.now(zone)
@@ -284,6 +286,123 @@ class RemoteCommands(private val context: Context) {
             put("night_2130_to_fajr", buildJsonArray {
                 d.night.forEach { n -> add(buildJsonObject { put("app", name(n.pkg)); put("posted", n.posted); put("screen_came_on_within_60s", n.screenCameOn) }) }
             })
+        }
+    }
+
+    /**
+     * Spec N5: everything the morning session reads, in one call, for [day] (default yesterday). Never more than 8 KB: lists
+     * hold 20 items at most with a count of the rest, cut further if still too big. No notification text, no filter images, no
+     * site names. Times in the phone's zone.
+     */
+    private fun morningBrief(day: LocalDate, now: java.time.Instant): JsonElement {
+        var cap = 20
+        while (true) {
+            val out = morningBrief(day, now, cap)
+            if (out.toString().length <= BRIEF_MAX_CHARS || cap == 0) return out
+            cap = if (cap > 5) 5 else 0
+        }
+    }
+
+    private fun morningBrief(day: LocalDate, now: java.time.Instant, cap: Int): JsonElement {
+        val hm = java.time.format.DateTimeFormatter.ofPattern("HH:mm")
+        fun t(i: java.time.Instant?) = i?.let { hm.format(it.atZone(zone)) }
+        fun name(pkg: String?) = pkg?.takeIf { it.isNotEmpty() }?.let { inventory.label(it).ifBlank { it } }
+        fun <T> capped(o: kotlinx.serialization.json.JsonObjectBuilder, key: String, list: List<T>, item: (T) -> JsonElement) {
+            o.put(key, buildJsonArray { list.take(cap).forEach { add(item(it)) } })
+            if (list.size > cap) o.put("${key}_more", list.size - cap)
+        }
+        val config = manager.config()
+        val log = PhoneUseLog(context)
+        val next = day.plusDays(1)
+        val uses = log.read(day) + log.read(next).filter { it.at.atZone(zone).toLocalDate() == next }
+        val d = scoresFor(day, now)
+        val ign = ignored()
+        val dayStart = day.atStartOfDay(zone).toInstant()
+        val dayEnd = next.atStartOfDay(zone).toInstant()
+        val evs = events.read().map(Reports::legacy).filter { it.at >= dayStart && it.at < dayEnd }.sortedBy { it.at }
+        val fajr = app.lockmein.core.AstronomicalFajr(config.fajrConfig(), zone)
+        val notes = app.lockmein.core.NotificationStats.day(day, zone, now, uses, fajr::fajr, ign)
+        val nightFrom = day.atTime(21, 0).atZone(zone).toInstant()
+        val nightTo = next.atTime(4, 0).atZone(zone).toInstant()
+        val night = app.lockmein.core.Night.of(PhoneUse.spans(uses, minOf(now, nightTo)), nightFrom, nightTo, ign)
+        val today = PhoneUse.summarize(log.read(next), next, zone, now, ign)
+        return buildJsonObject {
+            put("day", day.toString())
+            put("bed", buildJsonObject {
+                put("in_bed", d.inBedBy22)
+                put("screen_min_22_04", d.screenMinutes22To04)
+                put("apps_22_04", buildJsonArray { d.apps22To04.take(5).forEach { a -> add(buildJsonObject { put("app", name(a.pkg)); put("min", Math.round(a.millis / 6_000.0) / 10.0) }) } })
+                put("last_screen_off_before_04", t(night.lastScreenOff))
+                put("first_unlock_after", t(night.firstUnlockAfter))
+                capped(this, "night_wakes", night.wakes) { w ->
+                    buildJsonObject { put("at", t(w.at)); put("min", Math.round(w.millis / 60_000.0)); put("apps", buildJsonArray { w.apps.take(5).forEach { add(JsonPrimitive(name(it))) } }) }
+                }
+            })
+            put("today_so_far", buildJsonObject {
+                put("first_unlock", t(today.firstUnlock)); put("screen_min", today.screenMillis / 60_000); put("unlocks", today.unlocks)
+            })
+            put("screen", buildJsonObject {
+                put("minutes", d.screenMinutes); put("unlocks", d.unlocks); put("after_2130_min", d.screenMinutesNight)
+                put("top3", buildJsonArray { d.topApps.take(3).forEach { a -> add(buildJsonObject { put("app", name(a.pkg)); put("min", a.millis / 60_000) }) } })
+            })
+            fun byApp(list: List<app.lockmein.core.Lead>) = buildJsonObject {
+                list.groupingBy { name(it.app) ?: "not named" }.eachCount().entries.sortedByDescending { it.value }.take(cap.coerceAtLeast(3)).forEach { (k, v) -> put(k, v) }
+            }
+            put("tries", buildJsonObject {
+                put("count", d.tries.size); put("by_app", byApp(d.tries))
+                capped(this, "items", d.tries) { l ->
+                    buildJsonObject {
+                        put("at", t(l.at)); put("app", name(l.app) ?: "not named"); put("previous_app", name(l.previousApp))
+                        put("started_by", name(l.startedBy) ?: if (l.sessionKnown) "no notification" else null)
+                        l.over?.let { put("over", name(it)) }; l.page?.let { put("settings_page", it) }
+                    }
+                }
+            })
+            put("filter_blocks", buildJsonObject {
+                put("count", d.blocks.size); put("by_app", byApp(d.blocks))
+                put("by_hour", buildJsonObject { d.blocks.groupingBy { it.at.atZone(zone).hour }.eachCount().toSortedMap().forEach { (h, n) -> put("%02d".format(h), n) } })
+            })
+            put("filter_service", buildJsonObject {
+                capped(this, "manual_off", Reports.filterOff(evs)) { f -> buildJsonObject { put("from", t(f.start)); put("to", t(f.end)); put("why", f.why) } }
+                val starts = evs.filter { it.kind == EventKind.BANK_PAUSE_STARTED }
+                val pauses = evs.filter { it.kind == EventKind.BANK_PAUSE_ENDED }.map { end ->
+                    val app = end.detail.substringBefore(',')
+                    val start = starts.lastOrNull { it.at <= end.at && it.detail.startsWith("$app:") }
+                    Triple(app, start?.at, end)
+                }
+                capped(this, "bank_pauses", pauses) { (app, from, end) ->
+                    buildJsonObject { put("app", app); put("from", t(from)); put("to", t(end.at)); put("how", end.detail.split(", ", limit = 3).getOrNull(2)) }
+                }
+            })
+            capped(this, "released", evs.filter { it.kind == EventKind.APP_RELEASED }) { e ->
+                buildJsonObject { put("at", t(e.at)); put("app", e.detail.substringBefore(' ')); put("how", e.detail.substringAfter(" with ", "").ifEmpty { "request" }) }
+            }
+            capped(this, "new_installs", evs.filter { it.kind == EventKind.APP_QUARANTINED }) { e ->
+                buildJsonObject { put("at", t(e.at)); put("app", e.detail.substringAfterLast(": ")) }
+            }
+            put("rules", buildJsonObject {
+                put("tightened", d.tightened); put("opened", evs.count { it.kind == EventKind.LOOSENED })
+                put("requests_to_open_up", d.loosenAsked); put("requests_waiting", manager.requests().size)
+                put("drift_14d", app.lockmein.core.Drift.of(events.read(), now, 14).net)
+            })
+            put("notifications", buildJsonObject {
+                put("posted", notes.posted); put("led_to_unlock", notes.unlocksAfterNotification); put("night_2130_fajr", notes.night.sumOf { it.posted })
+                put("top3", buildJsonArray {
+                    notes.hours.groupBy { it.pkg }.mapValues { e -> e.value.sumOf { it.posted } }.entries.sortedByDescending { it.value }.take(3)
+                        .forEach { (p, n) -> add(buildJsonObject { put("app", name(p)); put("n", n) }) }
+                })
+                put("notification_access", NotifyListener.enabled(context))
+            })
+            put("moods", buildJsonArray {
+                d.moods.forEach { m -> add(buildJsonObject { put("slot", m.asked.removePrefix("prompt ")); put("at", t(m.at)); put("score", m.score) }) }
+                PromptLog(context).read().filter { it.at.atZone(zone).toLocalDate() == day && it.score == null }.forEach { p ->
+                    add(buildJsonObject { put("slot", p.slot); put("at", t(p.at)); put("result", p.result) })
+                }
+            })
+            put("checks_not_ok", buildJsonArray {
+                runCatching { Health(context).check(now) }.getOrDefault(emptyList()).filter { it.failing }.forEach { add(JsonPrimitive("${it.title}: ${it.detail}".take(160))) }
+            })
+            put("version", BuildConfig.VERSION_NAME)
         }
     }
 

@@ -13,11 +13,28 @@ class BankPauseTest {
     fun itEndsWhenTheBankAppLeavesTheScreenGoesOffOrAfterTenMinutes() {
         assertNull(BankPause.endReason(pause, 2_000, "bank", screenOff = false))
         assertNull(BankPause.endReason(pause, 2_000, null, screenOff = false), "not knowing what is in front keeps it until the cap")
-        assertEquals(BankPause.LEFT, BankPause.endReason(pause, 2_000, "chat", screenOff = false))
+        assertNull(BankPause.endReason(pause, 2_000, "chat", screenOff = false), "just left: not yet")
+        assertEquals(BankPause.LEFT, BankPause.endReason(pause, 1_000 + BankPause.QUICK_EXIT_MS + 5_000, "chat", screenOff = false, leftAtMs = 1_000 + BankPause.QUICK_EXIT_MS))
         assertEquals(BankPause.SCREEN_OFF, BankPause.endReason(pause, 2_000, "bank", screenOff = true))
         assertEquals(BankPause.CAP, BankPause.endReason(pause, 1_000 + BankPause.CAP_MS, "bank", screenOff = false))
         assertEquals(pause, BankPause.decode(pause.encode()))
         assertNull(BankPause.decode("garbage"))
+    }
+
+    @Test
+    fun leavingCountsOnlyAfterFiveSecondsOutOfTheBankApp() {
+        val left = 1_000 + 60_000L // after a minute in the bank app
+        assertNull(BankPause.endReason(pause, left + 4_999, "launcher", false, leftAtMs = left))
+        assertEquals(BankPause.LEFT, BankPause.endReason(pause, left + 5_000, "launcher", false, leftAtMs = left))
+    }
+
+    @Test
+    fun aBankAppGoneAtOnceIsARefusalAndThePauseWaitsForTheNextOpen() {
+        val left = 1_000 + 3_000L // crashed back to the launcher three seconds in
+        assertNull(BankPause.endReason(pause, left + 5_000, "launcher", false, leftAtMs = left))
+        assertNull(BankPause.endReason(pause, left + 29_999, "launcher", false, leftAtMs = left))
+        assertEquals(BankPause.LEFT, BankPause.endReason(pause, left + 30_000, "launcher", false, leftAtMs = left))
+        assertEquals(BankPause.CAP, BankPause.endReason(pause, 1_000 + 8_000, "launcher", false, capMs = 8_000, leftAtMs = left), "the cap still holds")
     }
 
     @Test

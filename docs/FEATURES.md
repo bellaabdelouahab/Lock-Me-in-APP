@@ -391,3 +391,17 @@ Cih also refuses while developer options are on. With the first grant, a pause s
 on and back on when the pause ends, however it ends (left the app, screen off, cap, by hand). A pause cut short (the app
 killed, the phone restarted) gives them back on the watcher's next beat. Developer options that were off are never switched
 on, and without the grant they are left as they are.
+
+The pause starts on the bank app's first window (its splash), before the app draws, so the filter is off before the app's own
+check runs. Leaving counts only after 5 s out of the bank app. A bank app gone within 20 s of the pause starting most likely
+refused to start, so the pause holds 30 s for the next open to find the filter already off (spec B1). BANK_PAUSE_STARTED is
+logged when the pause starts, once per pause, and the filter found off within 2 min of a pause start is never logged as
+FILTER_SERVICE_OFF (spec B2).
+
+### 3.23 Morning brief (spec N5)
+
+`morning_brief(day)` (default yesterday) gives the morning session everything in one call: bed (score, screen 22:00 to 04:00,
+when the screen went dark, night wakes), today so far, screen, tries, filter blocks, filter switched off and bank pauses, apps
+released and installed, rules and drift, notifications, moods, failing checks and the version. At most 8 KB (lists of 20 with
+a count of the rest); no notification text, images or site names.
+

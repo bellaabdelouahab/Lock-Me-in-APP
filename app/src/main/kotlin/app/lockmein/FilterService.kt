@@ -97,9 +97,13 @@ class FilterService : AccessibilityService() {
         serviceScope.launch(Dispatchers.Default) { runCatching { siteBrowsers = DeviceInventory(this@FilterService).read().browsers } }
     }
 
+    /** The bank apps the filter pauses for (spec D1), kept in memory so the first window of one is caught at once. */
+    @Volatile private var pauseApps: Set<String> = app.lockmein.core.FILTER_PAUSE_APPS_DEFAULT
+
     /** Reads the thresholds, per-app settings and judge again (after a change). */
     fun reloadConfig() {
         val config = ConfigStore(this).load()
+        pauseApps = config?.filterPauseApps ?: app.lockmein.core.FILTER_PAUSE_APPS_DEFAULT
         if (config != null) {
             decisionMachine = FilterDecisionMachine(
                 pornHentaiThreshold = config.filterPornHentaiThreshold,
@@ -128,6 +132,16 @@ class FilterService : AccessibilityService() {
         }
         if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         if (pkg == packageName) return // Ignore Lock Me In's own windows
+
+        // Spec B1: a bank app's first window (its splash, before the app draws) strips the filter at once, before the app's own
+        // check for accessibility services runs; waiting for the focused window was too late and the bank app quit.
+        if (pkg in pauseApps && pkg != currentForegroundPackage && BankPauses.shouldPause(this, pkg)) {
+            disableSelf()
+            currentForegroundPackage = pkg
+            stopSampling()
+            stopSiteWatch()
+            return
+        }
 
         // Android's dialog for a closed app: for a device owner, Settings' "blocked by admin" dialog with our support message; for
         // other suspensions SuspendedAppActivity. Counted as a try to open a closed app (Phone use page, weekly report).
@@ -245,9 +259,9 @@ class FilterService : AccessibilityService() {
     private fun onForegroundAppChanged(pkg: String) {
         // Spec D1: a bank app that refuses to run with any accessibility service on. The watched apps stay closed meanwhile.
         if (BankPauses.shouldPause(this, pkg)) {
+            disableSelf()
             stopSampling()
             stopSiteWatch()
-            disableSelf()
             return
         }
         if (pkg in KnownBrowsers.ALL || pkg in (siteBrowsers ?: emptySet())) startSiteWatch(pkg) else stopSiteWatch()

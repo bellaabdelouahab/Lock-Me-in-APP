@@ -128,9 +128,11 @@ class FilterWatcherBankPauseTest {
         assertTrue("with the adb grant the pause is automatic", state.bankPause!!.auto)
         assertFalse("developer options are off while the bank app is in front", BankPauses.devOptionsOn(context))
         shell("input keyevent KEYCODE_HOME")
-        waitFor("the filter back on") { FilterService.isListed(context) && state.bankPause == null }
+        // Left within seconds of opening: held as a refusal for the retry grace, then back on.
+        waitFor("the filter back on", 60_000) { FilterService.isListed(context) && state.bankPause == null }
         assertTrue(ended(), ended().contains(BankPause.LEFT))
         assertTrue("developer options back on when the bank app leaves", BankPauses.devOptionsOn(context))
+        assertEquals("one start logged for one pause", 1, events.read().count { it.kind == EventKind.BANK_PAUSE_STARTED })
         waitFor("the watcher counting it on again") { FilterWatcher.filterDownNow == false }
     }
 
@@ -167,7 +169,7 @@ class FilterWatcherBankPauseTest {
         shell("settings put global development_settings_enabled 0")
         openBank()
         shell("input keyevent KEYCODE_HOME")
-        waitFor("the filter back on") { FilterService.isListed(context) && state.bankPause == null }
+        waitFor("the filter back on", 60_000) { FilterService.isListed(context) && state.bankPause == null }
         assertFalse("a pause never switches developer options on", BankPauses.devOptionsOn(context))
     }
 
@@ -178,5 +180,19 @@ class FilterWatcherBankPauseTest {
         state.bankPause = null // the app killed mid-pause: no end ran
         waitFor("developer options back on from the watcher's beat", 30_000) { BankPauses.devOptionsOn(context) }
         assertFalse(state.devOffForBank)
+    }
+
+    @Test
+    fun aBankAppThatQuitAtOnceFindsTheFilterStillOffWhenOpenedAgain() {
+        // Spec B1: the bank app refused (quit to the home screen) because its check ran before the filter was off.
+        openBank()
+        val first = state.bankPause!!
+        shell("input keyevent KEYCODE_HOME")
+        Thread.sleep(3_000)
+        shell("am start -W -n $bank/.MainActivity")
+        Thread.sleep(8_000)
+        assertEquals("the same pause holds through the retry", first, state.bankPause)
+        assertFalse("the filter is still off for the second open", FilterService.isListed(context))
+        assertFalse("not logged as a filter switched off", events.read().any { it.kind == EventKind.FILTER_SERVICE_OFF })
     }
 }

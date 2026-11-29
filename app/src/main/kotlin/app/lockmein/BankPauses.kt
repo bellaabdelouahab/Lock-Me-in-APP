@@ -20,7 +20,8 @@ import java.time.Duration
  *
  * Coming back on needs WRITE_SECURE_SETTINGS (Android lets no app, device owner included, switch an accessibility service on
  * otherwise; granted once by adb). With it, the filter is switched back on when the bank app leaves (seen with usage access,
- * also granted by adb), when the screen goes off, or after [BankPause.CAP_MS], whichever comes first. Without it, he switches it
+ * also granted by adb) for [BankPause.LEAVE_GRACE_MS] (longer when it went at once: it refused, and the next open must find the
+ * filter off), when the screen goes off, or after [BankPause.CAP_MS], whichever comes first. Without it, he switches it
  * back on by hand in Accessibility, and the watched apps stay closed until he does.
  *
  * Cih also refuses while developer options are on. With the same grant, a pause switches developer options off when they were
@@ -50,9 +51,17 @@ object BankPauses {
         if (pkg != state.bankCapped) state.bankCapped = null
         if (BuildConfig.PREVIEW || !ConfigStore(context).protectionActive) return false
         if (pkg !in config.filterPauseApps || pkg == state.bankCapped || state.bankPause != null) return false
-        state.bankPause = BankPause(pkg, System.currentTimeMillis(), canSwitchBackOn(context))
+        val pause = BankPause(pkg, System.currentTimeMillis(), canSwitchBackOn(context))
+        state.bankPause = pause
         state.downForBank = true
+        state.lastBankPauseStart = pause.startMs
         devOptionsOff(context)
+        // Logged here, once per pause: the watcher may not see the filter off at all when a pause follows another (spec B2).
+        EventLog(context).add(
+            EventKind.BANK_PAUSE_STARTED,
+            "${DeviceInventory(context).label(pkg).ifBlank { pkg }}: screen filter paused, watched apps closed, " +
+                if (pause.auto) "back on when it leaves, the screen goes off or after 10 min" else "switch it back on by hand in Accessibility",
+        )
         return true
     }
 
@@ -61,8 +70,9 @@ object BankPauses {
         val state = LockState(context)
         val pause = state.bankPause ?: return
         if (!pause.auto) return
-        val front = foreground(context, pause.startMs)
-        val reason = BankPause.endReason(pause, System.currentTimeMillis(), front, screenOff, capMsForTesting ?: BankPause.CAP_MS) ?: return
+        val seen = foreground(context, pause.startMs)
+        val front = seen?.first
+        val reason = BankPause.endReason(pause, System.currentTimeMillis(), front, screenOff, capMsForTesting ?: BankPause.CAP_MS, seen?.second) ?: return
         end(context, pause, if (reason == BankPause.LEFT && front != null) "$reason (to ${DeviceInventory(context).label(front).ifBlank { front }})" else reason)
         if (reason == BankPause.CAP) state.bankCapped = pause.pkg
         if (!switchFilterOn(context)) {
@@ -120,18 +130,20 @@ object BankPauses {
         true
     }.onFailure { Log.w(TAG, "switching the filter back on failed", it) }.getOrDefault(false)
 
-    /** The app last brought to the front since [sinceMs], from usage access when it was granted (null when unknown). */
-    private fun foreground(context: Context, sinceMs: Long): String? {
+    /** The app last brought to the front since [sinceMs] and when, from usage access when it was granted (null when unknown). */
+    private fun foreground(context: Context, sinceMs: Long): Pair<String, Long>? {
         val ops = context.getSystemService(AppOpsManager::class.java)
         val mode = runCatching { ops.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, android.os.Process.myUid(), context.packageName) }.getOrNull()
         if (mode != AppOpsManager.MODE_ALLOWED) return null
         // Only what came to the front after the pause began: the bank app itself came just before it.
         val events = context.getSystemService(UsageStatsManager::class.java).queryEvents(sinceMs, System.currentTimeMillis())
         val e = UsageEvents.Event()
-        var last: String? = null
+        var last: Pair<String, Long>? = null
         while (events.hasNextEvent()) {
             events.getNextEvent(e)
-            if (e.eventType == UsageEvents.Event.ACTIVITY_RESUMED && e.packageName != context.packageName && e.packageName !in NOT_LEAVING) last = e.packageName
+            if (e.eventType == UsageEvents.Event.ACTIVITY_RESUMED && e.packageName != context.packageName && e.packageName !in NOT_LEAVING) {
+                if (last?.first != e.packageName) last = e.packageName to e.timeStamp
+            }
         }
         return last
     }

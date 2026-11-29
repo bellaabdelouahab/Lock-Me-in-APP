@@ -130,14 +130,10 @@ class FilterWatcher : Service() {
             val now = TrustedClock(this).now()
             val watched = PolicyRunner(this).planFor(config, now, filterServiceEnabled = false).suspended.intersect(config.watchedNow())
             val refused = dpm().setPackagesSuspended(admin(), watched.toTypedArray(), true).toList()
-            val bank = LockState(this).bankPause
-            if (bank != null) {
-                EventLog(this).add(
-                    EventKind.BANK_PAUSE_STARTED,
-                    "${DeviceInventory(this).label(bank.pkg).ifBlank { bank.pkg }}: screen filter paused, ${watched.size} watched apps closed, " +
-                        if (bank.auto) "back on when it leaves, the screen goes off or after 10 min" else "switch it back on by hand in Accessibility",
-                    now,
-                )
+            val state = LockState(this)
+            // A bank pause (logged when it started), even one already over by the time the watcher saw the filter off (spec B2).
+            if (state.bankPause != null || (state.downForBank && System.currentTimeMillis() - state.lastBankPauseStart in 0..BANK_OFF_WINDOW_MS)) {
+                if (refused.isNotEmpty()) EventLog(this).add(EventKind.PASS_FAILED, "bank pause: closing the watched apps refused: ${refused.joinToString()}", now)
                 return
             }
             LockState(this).downForBank = false
@@ -197,6 +193,8 @@ class FilterWatcher : Service() {
     companion object {
         private const val TAG = "LockMeIn"
         private const val CHANNEL = "filter_watch"
+        /** The filter found off this soon after a bank pause started is that pause. */
+        private const val BANK_OFF_WINDOW_MS = 2 * 60_000L
         private const val NOTIFICATION_ID = 7
         private val worker = Executors.newSingleThreadExecutor()
         private val dnsWorker = Executors.newSingleThreadExecutor()

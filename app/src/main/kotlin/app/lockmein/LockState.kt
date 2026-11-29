@@ -96,6 +96,11 @@ class LockState(context: Context) {
         get() = prefs.getString(BANK_CAPPED, null)
         set(value) { prefs.edit().apply { if (value == null) remove(BANK_CAPPED) else putString(BANK_CAPPED, value) }.commit() }
 
+    /** When the last bank pause started (epoch millis), so the filter going off right after it is not logged as switched off. */
+    var lastBankPauseStart: Long
+        get() = prefs.getLong(LAST_BANK_PAUSE_START, 0L)
+        set(value) { prefs.edit().putLong(LAST_BANK_PAUSE_START, value).commit() }
+
     /** Developer options were on and the bank pause switched them off: switch them back on when it ends. */
     var devOffForBank: Boolean
         get() = prefs.getBoolean(DEV_OFF_FOR_BANK, false)
@@ -226,6 +231,7 @@ class LockState(context: Context) {
         const val BANK_CAPPED = "bank_capped"
         const val DOWN_FOR_BANK = "down_for_bank"
         const val DEV_OFF_FOR_BANK = "dev_off_for_bank"
+        const val LAST_BANK_PAUSE_START = "last_bank_pause_start"
         const val DNS_FALLBACK_SINCE = "dns_fallback_since"
         const val DNS_CHANGE_FAILED = "dns_change_failed"
         const val NEXT_PASS_AT = "next_pass_at"
