@@ -100,8 +100,13 @@ blocking:
         *.youtubei.googleapis.com
         *.youtube.googleapis.com
         *.yt.be
+    # NextDNS still guards the laptop: its dashboard and API are closed here, so its settings cannot be changed from the phone.
+    nextdns:
+      - |
+        nextdns.io
+        *.nextdns.io
   clientGroupsBlock:
-    default: [lists, adult, bypass, gambling, dating, social]
+    default: [lists, adult, bypass, gambling, dating, social, nextdns]
   blockType: zeroIp
   blockTTL: 1m
   loading:
