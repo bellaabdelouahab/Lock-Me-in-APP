@@ -461,6 +461,10 @@ def _phone_ok(request: Request) -> bool:
 
 
 TASKS_MCP_URL = os.environ.get("TASKS_MCP_URL", "")
+# httpx logs each request's URL at INFO, and this URL is the task app's secret: keep it out of the container log.
+import logging
+
+logging.getLogger("httpx").setLevel(logging.WARNING)
 TASKS_ZONE = os.environ.get("TASKS_ZONE", "Africa/Casablanca")
 
 
@@ -478,7 +482,16 @@ async def _tasks_call(name: str, args: dict):
     if result.get("isError"):
         raise RuntimeError("the task app refused: " + " ".join(c.get("text", "") for c in result.get("content") or [])[:300])
     data = result.get("structuredContent")
-    return data.get("result", data) if isinstance(data, dict) else data
+    if isinstance(data, dict):
+        return data.get("result", data)
+    # A tool typed as a bare dict answers in text only.
+    texts = [c.get("text", "") for c in result.get("content") or [] if c.get("type") == "text"]
+    if not texts:
+        return None
+    try:
+        return json.loads(texts[0]) if len(texts) == 1 else [json.loads(t) for t in texts]
+    except ValueError:
+        return texts[0]
 
 
 async def _tasks_today() -> list[dict]:
