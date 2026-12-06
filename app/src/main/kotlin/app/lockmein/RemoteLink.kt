@@ -88,6 +88,37 @@ object RemoteLink {
         }
     }
 
+    private val http = OkHttpClient.Builder().callTimeout(30, TimeUnit.SECONDS).build()
+
+    /**
+     * Today's tasks for the task prompt (spec of 2026-12-06), as the relay's JSON. The relay reads them from the task app's MCP,
+     * so the phone holds no key to it. Blocks: off the main thread. Throws when not paired or the relay refuses.
+     */
+    fun fetchTasks(context: Context): String {
+        val store = Store(context)
+        val url = checkNotNull(store.url()) { "not connected to the relay" }
+        val token = checkNotNull(store.token()) { "not connected to the relay" }
+        http.newCall(Request.Builder().url("$url/phone/tasks").header("Authorization", "Bearer $token").build()).execute().use { r ->
+            val text = r.body?.string().orEmpty()
+            check(r.isSuccessful) { "the relay answered ${r.code}" }
+            return text
+        }
+    }
+
+    /** "Done" on the task prompt: the relay ticks the task in the task app. True when it did; false when it should be tried again. */
+    fun taskDone(context: Context, taskId: Long): Boolean {
+        val store = Store(context)
+        val url = store.url() ?: return false
+        val token = store.token() ?: return false
+        val body = buildJsonObject { put("task_id", taskId) }.toString().toRequestBody("application/json".toMediaType())
+        return runCatching {
+            http.newCall(Request.Builder().url("$url/phone/task_done").header("Authorization", "Bearer $token").post(body).build()).execute().use { r ->
+                // 409: no longer one of today's open tasks (ticked already, or moved): nothing left to do.
+                r.isSuccessful || r.code == 409
+            }
+        }.getOrDefault(false)
+    }
+
     fun disconnect(context: Context) {
         context.getSharedPreferences(AUTO, Context.MODE_PRIVATE).edit().putBoolean("done", true).apply()
         Store(context).clear()

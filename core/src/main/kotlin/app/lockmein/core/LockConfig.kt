@@ -30,6 +30,8 @@ val WATCHED_APPS_DEFAULT = setOf(
     "com.android.chrome",
     "com.facebook.katana",
     "com.instagram.android",
+    // The Google app's own browser opens any site, which only the DNS filters (bypass audit, 2026-12-06).
+    "com.google.android.googlequicksearchbox",
 )
 
 /**

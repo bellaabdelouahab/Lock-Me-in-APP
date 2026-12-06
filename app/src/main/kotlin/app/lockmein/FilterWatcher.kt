@@ -46,6 +46,8 @@ class FilterWatcher : Service() {
             if (trainBusy.compareAndSet(false, true)) trainWorker.execute {
                 try { TrainingUpload.tick(this@FilterWatcher); RemoteLink.autoPair(this@FilterWatcher); MoodAsk.tick(this@FilterWatcher) } catch (e: Throwable) { Log.w("TrainingUpload", "tick failed", e) } finally { trainBusy.set(false) }
             }
+            // The task prompt (spec of 2026-12-06): reads the tasks every 15 minutes, asks in a prompted task's window.
+            TaskPrompter.tick(this@FilterWatcher)
             // Spec D1: an automatic bank pause ends when the bank app leaves or after 10 minutes.
             if (LockState(this@FilterWatcher).bankPause != null) passWorker.execute { runCatching { BankPauses.tick(this@FilterWatcher) } }
             else if (LockState(this@FilterWatcher).devOffForBank) passWorker.execute { runCatching { BankPauses.restoreDevOptions(this@FilterWatcher) } }
@@ -74,6 +76,7 @@ class FilterWatcher : Service() {
         main.post(tick)
         // The MCP relay link, when the phone is paired: kept open by this always-running service.
         RemoteLink.start(this)
+        TaskPrompter.start(this)
         // The phone-use log: screen on and off, unlocks (only a running receiver can hear these, not one in the manifest).
         registerReceiver(screen, android.content.IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_ON)
@@ -94,7 +97,7 @@ class FilterWatcher : Service() {
             if (kind == app.lockmein.core.UseKind.SCREEN_OFF && LockState(context).bankPause != null) {
                 passWorker.execute { runCatching { BankPauses.tick(context, screenOff = true) } }
             }
-            if (kind == app.lockmein.core.UseKind.UNLOCK) CenterPrompt.onUnlock(context)
+            if (kind == app.lockmein.core.UseKind.UNLOCK) { CenterPrompt.onUnlock(context); TaskPrompter.onUnlock(context) }
         }
     }
 

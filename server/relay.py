@@ -10,6 +10,8 @@ Env:
   PAIR_CODE    at least 8 characters; typed once into the phone (Lock Me In, Settings, Connect to server)
   DATA_DIR     where the phone's token hash is kept (default /data)
   TRAINING_DIR the volume shared with server/trainer (FEATURES 3.20): inbox, public key, offer, status (default /training)
+  TASKS_MCP_URL the task app's MCP (its secret URL): the phone's task prompts read today's tasks and tick "Done" through it, so
+               the phone never holds a key to the task app (spec of 2026-12-06)
   PORT         default 8000
 """
 import asyncio
@@ -141,7 +143,7 @@ def _notifications(day: str | None = None) -> dict: ...
 def _morning_brief(day: str | None = None) -> dict: ...
 
 
-@tool("day_scores", "One day in a few numbers, for a morning check-in: in bed (in_bed_by_22: no more than 3 minutes of screen from 22:00 to 04:00 the next morning, with screen_minutes_22_to_04 and the apps on screen then), screen minutes from 22:00, from 21:30 and from midnight to the next fajr (all the same night; app and screen minutes count unlocked time, a lit lock screen at most 2 minutes), tries on closed apps and filter blocks each with what came before (previous app, seconds since unlock, the notification that started the session), requests to open up vs tightenings, top 3 apps, mood scores, and the center prompts (07:45, 13:00, 19:15: answered or skipped, score, laters used, app before, seconds since the unlock). day: YYYY-MM-DD, default yesterday.")
+@tool("day_scores", "One day in a few numbers, for a morning check-in: in bed (in_bed_by_22: no more than 3 minutes of screen from 22:00 to 04:00 the next morning, with screen_minutes_22_to_04 and the apps on screen then), screen minutes from 22:00, from 21:30 and from midnight to the next fajr (all the same night; app and screen minutes count unlocked time, a lit lock screen at most 2 minutes), tries on closed apps and filter blocks each with what came before (previous app, seconds since unlock, the notification that started the session), requests to open up vs tightenings, top 3 apps, mood scores, and the center prompts (07:45, 13:00, 19:15: answered or skipped, score, laters used, app before, seconds since the unlock), and the anchor's task prompt (anchor_prompt_answered, anchor_prompt_answer). day: YYYY-MM-DD, default yesterday.")
 def _day_scores(day: str | None = None) -> dict: ...
 
 
@@ -300,6 +302,14 @@ def dns_summary(days: int = 7) -> dict:
     return {"days": dict(sorted(per_day.items())), "adult_blocked_by_hour_utc": dict(sorted(adult_hours.items())), "times_utc": True}
 
 
+@tool("task_prompts", "The task prompts of one day (YYYY-MM-DD, default today): per prompted task (the anchor, tasks labelled prompt, bedtime) its window, prompts shown, laters used, the answer (doing, done, floor_done, not_now, never_answered), the reason and his words for not now, when, and the app in front. Windows still open show answer null.")
+def _task_prompts(day: str | None = None) -> dict: ...
+
+
+@tool("task_prompt_summary", "The task prompts over the last `days` days (default 7): per day windows, prompts, laters, done, doing, not now, never answered, the anchor's answer; the reasons given; the 2-hour pauses with their reasons.")
+def _task_prompt_summary(days: int | None = None) -> dict: ...
+
+
 @tool("remove_judge", "Take the personal judge off (stricter, instant).")
 def _remove_judge() -> dict: ...
 
@@ -444,6 +454,78 @@ async def phone_ws(ws: WebSocket):
             phone.ws = None
 
 
+def _phone_ok(request: Request) -> bool:
+    device = _device()
+    auth = request.headers.get("authorization", "")
+    return bool(device) and auth.startswith("Bearer ") and hmac.compare_digest(_hash(auth[7:]), device["token_hash"])
+
+
+TASKS_MCP_URL = os.environ.get("TASKS_MCP_URL", "")
+TASKS_ZONE = os.environ.get("TASKS_ZONE", "Africa/Casablanca")
+
+
+async def _tasks_call(name: str, args: dict):
+    """One stateless call to the task app's MCP; its answer as data."""
+    import httpx
+
+    if not TASKS_MCP_URL:
+        raise RuntimeError("TASKS_MCP_URL is not set on the relay")
+    body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args}}
+    async with httpx.AsyncClient(timeout=20) as client:
+        r = await client.post(TASKS_MCP_URL, json=body, headers={"Accept": "application/json, text/event-stream"})
+    r.raise_for_status()
+    result = r.json().get("result") or {}
+    if result.get("isError"):
+        raise RuntimeError("the task app refused: " + " ".join(c.get("text", "") for c in result.get("content") or [])[:300])
+    data = result.get("structuredContent")
+    return data.get("result", data) if isinstance(data, dict) else data
+
+
+async def _tasks_today() -> list[dict]:
+    """Today's open tasks with a due time (the task app's 'today' view, overdue ones dropped), only the fields the prompt needs."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    zone = ZoneInfo(TASKS_ZONE)
+    today = datetime.now(zone).date()
+    out = []
+    for t in await _tasks_call("today", {}) or []:
+        due = t.get("due")
+        if not due or t.get("done") or datetime.fromisoformat(due.replace("Z", "+00:00")).astimezone(zone).date() != today:
+            continue
+        out.append({"id": t["id"], "title": t.get("title", ""), "due": due, "priority": t.get("priority") or 0,
+                    "labels": t.get("labels") or [], "description": (t.get("description") or "")[:2000]})
+    return out
+
+
+async def phone_tasks(request: Request):
+    """The phone asks every 15 minutes and at unlock (spec of 2026-12-06)."""
+    if not _phone_ok(request):
+        return JSONResponse({"error": "not this phone"}, status_code=401)
+    try:
+        return JSONResponse({"tasks": await _tasks_today()})
+    except Exception as e:
+        print(f"tasks: {e!r}", flush=True)
+        return JSONResponse({"error": "the task app did not answer"}, status_code=502)
+
+
+async def phone_task_done(request: Request):
+    """"Done" on the overlay ticks the task, and only a task due today (the phone's token can do nothing else to the task app)."""
+    if not _phone_ok(request):
+        return JSONResponse({"error": "not this phone"}, status_code=401)
+    try:
+        task_id = int((await request.json()).get("task_id"))
+        if task_id not in {t["id"] for t in await _tasks_today()}:
+            return JSONResponse({"error": "not one of today's open tasks"}, status_code=409)
+        await _tasks_call("update_task", {"task_id": task_id, "done": True})
+        return JSONResponse({"ok": True})
+    except (TypeError, ValueError):
+        return JSONResponse({"error": "task_id is missing"}, status_code=400)
+    except Exception as e:
+        print(f"task done: {e!r}", flush=True)
+        return JSONResponse({"error": "the task app did not answer"}, status_code=502)
+
+
 async def health(_request: Request):
     return JSONResponse({"phone_connected": phone.ws is not None, "paired": _device() is not None})
 
@@ -509,6 +591,8 @@ app = Starlette(
     routes=[
         Route("/health", health),
         Route("/phone/pair", pair, methods=["POST"]),
+        Route("/phone/tasks", phone_tasks),
+        Route("/phone/task_done", phone_task_done, methods=["POST"]),
         Route("/train/register", train_register, methods=["POST"]),
         Route("/train/key", train_key),
         Route("/train/upload", train_upload, methods=["POST"]),

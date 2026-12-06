@@ -7,6 +7,7 @@ services:
       - SERVICE_URL_RELAY_8000
       - MCP_SECRET=${MCP_SECRET}
       - PAIR_CODE=${PAIR_CODE}
+      - TASKS_MCP_URL=${TASKS_MCP_URL}
       - DATA_DIR=/data
       - TRAINING_DIR=/training
     command: ["sh", "-c", "pip install -q --root-user-action=ignore mcp==1.30.0 uvicorn==0.38.0 websockets==15.0.1 tzdata==2025.2 && python /app/relay.py"]

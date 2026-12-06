@@ -9,12 +9,13 @@ class WatchedAppsTest {
     private val defaults = LockConfig.WATCHED_APPS_DEFAULT
 
     @Test
-    fun `default watched apps include Brave Chrome Facebook and Instagram`() {
+    fun `default watched apps include Brave Chrome Facebook Instagram and the Google app`() {
         val expected = setOf(
             "com.brave.browser",
             "com.android.chrome",
             "com.facebook.katana",
             "com.instagram.android",
+            "com.google.android.googlequicksearchbox",
         )
         assertEquals(expected, defaults)
         for (pkg in expected) {

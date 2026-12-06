@@ -49,6 +49,8 @@ class RemoteCommands(private val context: Context) {
             "notifications" -> notifications(s("day")?.let(LocalDate::parse) ?: LocalDate.now(zone).minusDays(1), now)
             "morning_brief" -> morningBrief(s("day")?.let(LocalDate::parse) ?: LocalDate.now(zone).minusDays(1), now)
             "day_scores" -> dayScores(s("day")?.let(LocalDate::parse) ?: LocalDate.now(zone).minusDays(1), now)
+            "task_prompts" -> taskPrompts(s("day")?.let(LocalDate::parse) ?: now.atZone(zone).toLocalDate())
+            "task_prompt_summary" -> taskPromptSummary((s("days")?.toLongOrNull() ?: 7L).coerceIn(1, 90), now)
             "mood" -> {
                 val end = s("end")?.let(LocalDate::parse) ?: LocalDate.now(zone)
                 val start = s("start")?.let(LocalDate::parse) ?: end.minusDays(6)
@@ -71,7 +73,11 @@ class RemoteCommands(private val context: Context) {
                 val rates = app.lockmein.core.Feedback.falseRates(FeedbackStore(context).records(), now.minus(Duration.ofDays(days)), now)
                 val falseText = if (rates.isEmpty()) "" else "\n\nBlocks called wrong, per app: " +
                     rates.joinToString("; ") { "${inventory.label(it.pkg).ifBlank { it.pkg }} ${it.calledWrong} of ${it.blocks} (${Math.round(it.rate * 100)}%)" }
-                JsonPrimitive(Reports.week(events.read(), now, Duration.ofDays(days)).toText(zone) + falseText + table + starts)
+                // Spec of 2026-12-06: the task prompts, one line a day.
+                val promptDays = (minOf(days, 14L) downTo 1L).map { today.minusDays(it) }
+                val history = TaskPromptHistory.all(context)
+                val prompts = "\n\n" + app.lockmein.core.TaskPromptDay.text(promptDays.map { app.lockmein.core.TaskPromptDay.of(it, history) })
+                JsonPrimitive(Reports.week(events.read(), now, Duration.ofDays(days)).toText(zone) + falseText + table + prompts + starts)
             }
             "events" -> {
                 val kind = s("kind")?.let { EventKind.valueOf(it.uppercase()) }
@@ -220,6 +226,49 @@ class RemoteCommands(private val context: Context) {
         return app.lockmein.core.Slides.day(day, zone, now, uses, events.read(), blocks, MoodLog(context).read(), fajr::fajr, ignored())
     }
 
+    private fun taskPrompts(day: LocalDate): JsonElement {
+        fun at(ms: Long) = if (ms <= 0) null else hms.format(java.time.Instant.ofEpochMilli(ms).atZone(zone))
+        val pauses = events.read().filter { it.kind == EventKind.TASK_PROMPT_PAUSED && it.at.atZone(zone).toLocalDate() == day }
+        return buildJsonObject {
+            put("day", day.toString())
+            put("prompts", buildJsonArray {
+                TaskPromptHistory.on(context, day).forEach { r ->
+                    add(buildJsonObject {
+                        put("task_id", r.taskId); put("title", r.title); put("anchor", r.anchor); put("bedtime", r.bedtime)
+                        put("window_start", at(r.startMs)); put("window_end", at(r.endMs))
+                        put("prompts", r.prompts); put("laters", r.snoozes); put("answer", r.answer)
+                        put("reason", r.reason); put("reason_words", r.reasonText); put("answered_at", at(r.answeredAtMs))
+                        put("app_in_front", r.appInFront?.takeIf { it.isNotEmpty() }?.let { inventory.label(it).ifBlank { it } })
+                    })
+                }
+            })
+            put("pauses", buildJsonArray { pauses.forEach { add(buildJsonObject { put("at", hms.format(it.at.atZone(zone))); put("detail", it.detail) }) } })
+        }
+    }
+
+    private fun taskPromptSummary(days: Long, now: java.time.Instant): JsonElement {
+        val today = now.atZone(zone).toLocalDate()
+        val history = TaskPromptHistory.all(context)
+        val range = (days - 1 downTo 0L).map { today.minusDays(it) }
+        val summaries = range.map { app.lockmein.core.TaskPromptDay.of(it, history) }
+        val pauses = events.read().filter { it.kind == EventKind.TASK_PROMPT_PAUSED && !it.at.atZone(zone).toLocalDate().isBefore(range.first()) }
+        return buildJsonObject {
+            put("days", buildJsonArray {
+                summaries.forEach { d ->
+                    add(buildJsonObject {
+                        put("day", d.day.toString()); put("windows", d.windows); put("prompts", d.prompts); put("laters", d.snoozes)
+                        put("done", d.done); put("doing", d.doing); put("not_now", d.notNow); put("never_answered", d.neverAnswered)
+                        put("anchor_answered", d.anchorAnswered); put("anchor_answer", d.anchorAnswer)
+                    })
+                }
+            })
+            put("reasons", buildJsonObject {
+                summaries.flatMap { it.reasons.entries }.groupBy({ it.key }, { it.value }).forEach { (k, v) -> put(k, v.sum()) }
+            })
+            put("pauses", buildJsonArray { pauses.forEach { add(buildJsonObject { put("at", it.at.atZone(zone).toLocalDateTime().toString()); put("detail", it.detail) }) } })
+        }
+    }
+
     private fun dayScores(day: LocalDate, now: java.time.Instant): JsonElement {
         val log = PhoneUseLog(context)
         val d = scoresFor(day, now)
@@ -259,6 +308,10 @@ class RemoteCommands(private val context: Context) {
                     })
                 }
             })
+            // Spec of 2026-12-06: was the anchor's prompt answered, and how.
+            val anchorDay = app.lockmein.core.TaskPromptDay.of(day, TaskPromptHistory.on(context, day))
+            put("anchor_prompt_answered", anchorDay.anchorAnswered)
+            put("anchor_prompt_answer", anchorDay.anchorAnswer)
             put("usage_log_starts", log.firstDay()?.toString())
             put("notification_access", NotifyListener.enabled(context))
         }

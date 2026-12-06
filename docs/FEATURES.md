@@ -224,6 +224,32 @@ Nothing about a real phone is claimed here.
 9. HyperOS may kill background work or restrict autostart. Exact alarms plus boot receiver are used but not tested on HyperOS.
 10. Private DNS depends on NextDNS being reachable and on the DNS profile blocking what you want. The app only pins the host.
 
+### 3.24 Task prompt (spec of 2026-12-06)
+
+Lock Me In reads the day's tasks from the task app and asks about them on the phone. The phone never holds a key to the task
+app: the relay reads them through the task app's own MCP (`TASKS_MCP_URL` on the relay, set in Coolify) at `/phone/tasks`, every
+15 minutes and at each unlock, and "Done" goes back through `/phone/task_done`, which ticks only one of today's open tasks.
+
+- **Which tasks:** the anchor (priority 5), tasks labelled `prompt`, and the bedtime task (title starting "Bedtime"). Due today
+  at a real time (23:59 is a bare date) and not done.
+- **The window:** from the due time for 30 minutes, or the task's own length (a label like `45min`, or a line `Minutes: 45` in
+  the description), cut short by the next task's due time.
+- **When it asks:** at the window's start, then every 15 minutes while the screen is on and unlocked, until answered. Never
+  during a call, with Maps or Waze, a bank app, Salaat First or the camera in front, or with the camera in use. After 21:30
+  only bedtime. At most 6 an hour.
+- **The prompt:** full screen, drawn by the screen filter (an accessibility overlay), so back and home do not close it. It shows
+  the title, the description's "Floor" line and the minutes left. Answers: Doing it now (no more prompts, unless a window app is
+  opened: then one more), Done, Floor done (counts as done), Later 5 or 15 min (twice a window; then only an answer or a
+  reason closes it), Not now with a reason (not today, no time, blocked, don't want to, or other in his own words, typed or
+  spoken). Leaving the reason screen without saving puts the prompt back.
+- **Never a lock:** "Not now" with a reason always closes it. A 2-hour pause from the prompt, once a day, with a reason, logged
+  as TASK_PROMPT_PAUSED. A longer pause is a settings change through the Sunday window.
+- **Logged:** at each window's end, once, per task per day: prompts shown, laters used, the answer (or never answered), the
+  reason and his words, when, and the app in front (`task_prompts.log` on the phone).
+- **MCP:** `task_prompts(day)`, `task_prompt_summary(days=7)`; `day_scores` has `anchor_prompt_answered` and
+  `anchor_prompt_answer`; the weekly report has a task prompts block.
+- **Not in this version:** locking apps for a task, prompts in work hours, AI on the phone.
+
 ## 9. What is not built
 
 - **Screen check** (always-on detection of explicit, suggestive or drawn ecchi content, black screen, go back, log, suspend after 3 flags in 10 minutes, fail closed on social apps and browsers). Designed, not built. Needs a model choice and tuning on the phone. It cannot be tested in the cloud.

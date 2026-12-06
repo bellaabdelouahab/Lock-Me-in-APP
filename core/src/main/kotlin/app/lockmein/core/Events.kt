@@ -91,6 +91,9 @@ enum class EventKind {
 
     /** The private DNS server answered again and is pinned back; the detail holds the minutes without it. */
     DNS_RESTORED,
+
+    /** The task prompts paused for 2 hours from the overlay (once a day); the detail holds the reason. */
+    TASK_PROMPT_PAUSED,
 }
 
 data class LockEvent(val at: Instant, val kind: EventKind, val detail: String = "")

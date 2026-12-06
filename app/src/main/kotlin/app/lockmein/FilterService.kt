@@ -45,6 +45,9 @@ class FilterService : AccessibilityService() {
     var classifier: FilterModelClassifier? = null
         private set
     var overlay: FilterOverlay? = null
+
+    /** The task prompt (spec of 2026-12-06), drawn by this service so back and home cannot close it. */
+    var taskOverlay: TaskOverlay? = null
         private set
     private var blockCard: BlockCard? = null
     var decisionMachine = FilterDecisionMachine()
@@ -84,6 +87,7 @@ class FilterService : AccessibilityService() {
         instance = this
         classifier = FilterModelClassifier(this)
         overlay = FilterOverlay(this)
+        taskOverlay = TaskOverlay(this)
         blockCard = BlockCard(this)
         // The heartbeat FilterWatcher listens for: a filter that is listed but stops answering closes the watched apps.
         serviceScope.launch {
@@ -209,6 +213,8 @@ class FilterService : AccessibilityService() {
         stopSiteWatch()
         overlay?.dismiss()
         overlay = null
+        taskOverlay?.dismiss()
+        taskOverlay = null
         blockCard?.dismiss()
         blockCard = null
         classifier?.close()
@@ -264,6 +270,7 @@ class FilterService : AccessibilityService() {
             stopSiteWatch()
             return
         }
+        TaskPrompter.onForeground(this, pkg)
         if (pkg in KnownBrowsers.ALL || pkg in (siteBrowsers ?: emptySet())) startSiteWatch(pkg) else stopSiteWatch()
         val config = ConfigStore(this).load()
         val isWatched = config != null && WatchedApps.isWatched(pkg, config.watchedNow())
