@@ -258,6 +258,26 @@ class FilterServiceTest {
     }
 
     @Test
+    fun test07_wrongOnTheCloseCardSavesTheBlockForReview() {
+        val service = requireNotNull(FilterService.instance) { "the filter must be running" }
+        val now = Instant.now()
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            service.closeCardForTesting(testPkg, FilterScores(sexy = 0.9f, neutral = 0.1f), now)
+        }
+        assertTrue("the close card is up", service.blockCard?.isShowing == true)
+        var tapped = false
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { tapped = service.blockCard?.tapWrongForTesting() == true }
+        assertTrue("the close card has Wrong?", tapped)
+        val store = FeedbackStore(context)
+        val start = System.currentTimeMillis()
+        fun saved() = store.records().any { it.pkg == testPkg && it.atMillis == now.toEpochMilli() && it.label == app.lockmein.core.BlockLabel.CLAIMED_FALSE }
+        while (!saved() && System.currentTimeMillis() - start < 5_000) Thread.sleep(100)
+        assertTrue("the block is saved for the review", saved())
+        assertTrue(events.read().any { it.kind == EventKind.FILTER_SAVED && it.detail.contains("after the close") })
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { service.blockCard?.dismiss() }
+    }
+
+    @Test
     fun test06_switchingTheFilterOffClosesWatchedAppsWithinSecondsAndBackOnReopensThem() {
         val serviceName = ComponentName(context, FilterService::class.java).flattenToString()
         val serviceNameFull = "${context.packageName}/${FilterService::class.java.name}"

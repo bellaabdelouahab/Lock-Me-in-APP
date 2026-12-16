@@ -27,19 +27,25 @@ data class Lead(
     val page: String? = null,
 )
 
-/** A one-tap mood score, 1 (low) to 5 (good), and what asked for it. */
-data class MoodEntry(val at: Instant, val score: Int, val asked: String) {
+/** A one-tap mood score, 1 (low) to 5 (good), what asked for it, and for 1 to 4 his own words if he typed any. */
+data class MoodEntry(val at: Instant, val score: Int, val asked: String, val note: String? = null) {
     companion object {
         const val DAILY = "daily"
         const val AFTER_TRY = "after a try"
         const val BY_HAND = "by hand"
 
-        fun encode(m: MoodEntry) = "${m.at.toEpochMilli()}\t${m.score}\t${m.asked}"
+        const val NOTE_MAX = 500
+
+        /** One line: the note loses tabs and line breaks (they would split the line), and is cut to [NOTE_MAX]. */
+        fun encode(m: MoodEntry) = "${m.at.toEpochMilli()}\t${m.score}\t${m.asked}" +
+            (cleanNote(m.note)?.let { "\t$it" } ?: "")
+
+        fun cleanNote(note: String?): String? = note?.replace(Regex("[\\t\\r\\n]+"), " ")?.trim()?.take(NOTE_MAX)?.ifEmpty { null }
         fun decode(line: String): MoodEntry? {
             val p = line.split('\t')
             val at = p.getOrNull(0)?.toLongOrNull() ?: return null
             val score = p.getOrNull(1)?.toIntOrNull()?.takeIf { it in 1..5 } ?: return null
-            return MoodEntry(Instant.ofEpochMilli(at), score, p.getOrElse(2) { BY_HAND })
+            return MoodEntry(Instant.ofEpochMilli(at), score, p.getOrElse(2) { BY_HAND }, p.getOrNull(3)?.ifEmpty { null })
         }
     }
 }

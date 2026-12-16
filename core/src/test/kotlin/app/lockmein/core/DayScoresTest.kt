@@ -135,4 +135,14 @@ class DayScoresTest {
         assertEquals(1, drift.net)
         assertEquals(2, drift.openUpAsked)
     }
+
+    @Test
+    fun aMoodNoteSurvivesTheLogOnOneLine() {
+        val m = MoodEntry(java.time.Instant.ofEpochMilli(1_000), 2, MoodEntry.DAILY, "tired\tafter\nwork  ")
+        val line = MoodEntry.encode(m)
+        kotlin.test.assertFalse(line.contains('\n'))
+        kotlin.test.assertEquals(m.copy(note = "tired after work"), MoodEntry.decode(line))
+        kotlin.test.assertEquals(null, MoodEntry.decode(MoodEntry.encode(m.copy(note = "  ")))?.note)
+        kotlin.test.assertEquals(m.copy(note = null), MoodEntry.decode("1000\t2\tdaily"), "old lines still read")
+    }
 }

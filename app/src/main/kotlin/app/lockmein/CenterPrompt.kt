@@ -113,6 +113,7 @@ class PromptLog(context: Context) {
 /** The card itself: the question, five buttons, and "Later" (or "Skip" once both snoozes are used). */
 class PromptActivity : ComponentActivity() {
     private var done = false
+    private val picked = androidx.compose.runtime.mutableStateOf<Int?>(null)
     private lateinit var slot: LocalTime
     private var unlockMs = 0L
 
@@ -126,37 +127,34 @@ class PromptActivity : ComponentActivity() {
         setContent {
             LockTheme {
                 Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge, tonalElevation = 6.dp) {
-                    Column(Modifier.padding(28.dp), verticalArrangement = Arrangement.spacedBy(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("How is your mood right now?", style = MaterialTheme.typography.titleLarge)
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            (1..5).forEach { score ->
-                                FilledTonalButton(onClick = { answer(rec, score) }, modifier = Modifier.size(56.dp), contentPadding = PaddingValues(0.dp)) {
-                                    Text("$score", style = MaterialTheme.typography.titleLarge)
-                                }
-                            }
+                    Column(Modifier.padding(28.dp)) {
+                        MoodPicker(picked, onSave = { score, note -> answer(rec, score, note) }) {
+                            TextButton(onClick = { later(rec); finish() }) { Text(if (lastChance) "Skip" else "Later (15 min)") }
                         }
-                        Text("1 low   ...   5 good", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        TextButton(onClick = { later(rec); finish() }) { Text(if (lastChance) "Skip" else "Later (15 min)") }
                     }
                 }
             }
         }
     }
 
-    /** Leaving without a tap (home, back, the screen going off) counts as "Later". */
+    /** Leaving without a tap (home, back, the screen going off) counts as "Later"; after picking 1 to 4, the score is kept. */
     override fun onStop() {
         super.onStop()
+        if (isChangingConfigurations) return
         if (!done && ::slot.isInitialized) {
             val today = LocalDate.now()
+            val rec = CenterPrompt.records(this).firstOrNull { it.day == today && it.slot == slot } ?: PromptRecord(today, slot, 0, 0, null)
+            picked.value?.let { answer(rec, it, null); return }
             later(CenterPrompt.records(this).firstOrNull { it.day == today && it.slot == slot } ?: PromptRecord(today, slot, 0, 0, null))
             finish()
         }
     }
 
-    private fun answer(rec: PromptRecord, score: Int) {
+    private fun answer(rec: PromptRecord, score: Int, note: String? = null) {
+        if (done) return
         done = true
         CenterPrompt.save(this, rec.copy(result = PromptRecord.ANSWERED))
-        MoodLog(this).add(score, "prompt $slot")
+        MoodLog(this).add(score, "prompt $slot", note = note)
         log(PromptRecord.ANSWERED, score, rec.snoozes)
         finish()
     }

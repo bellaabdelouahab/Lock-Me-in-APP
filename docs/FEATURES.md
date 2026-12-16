@@ -115,7 +115,10 @@ An outside reviewer compared version 0.2.0 with the owner's rules (rule 14, D-20
   is instant; Looser is a settings request through the change gate.
 - **Wrong?** (F3): a button on the warning banner itself, while the screen is still in front of him (moved from the card after
   the close, 2026-11-24). One tap saves and shows "Saved"; it changes nothing else: the countdown runs on and the app still
-  closes if the content stays. The card after a close only says it closed, and whether the screen was saved. Saving keeps the hit frame (held in memory only until then) AES-GCM encrypted with a key-store key in
+  closes if the content stays. The warning is a tall card near the top: the seconds left in a ring and a bar that empties over the
+  5 s (2026-12-16). The card after a close says it closed and whether the screen was saved, and when it was not, it has
+  "Wrong? Save it for review" too (2026-12-16), for a close he had no time to answer: the same save, the app stays closed 30 s.
+  The card stays 10 s. Saving keeps the hit frame (held in memory only until then) AES-GCM encrypted with a key-store key in
   no-backup storage, with the scores, the frames that agreed, the thresholds and the model version. Every block keeps its metadata
   without an image. 500 records at most; no daily limit on saves since 2026-11-24 (it was 10); each save logged for the weekly report.
 - **Review window** (F4): daily 19:30 to 20:00. Each saved block shows heavily blurred; hold to see it. Wrong block and Correct block
@@ -366,8 +369,9 @@ His choice (2026-11-24): the screen filter learns from his own screens, on his s
   fajr) per app with whether the screen came on within a minute. Counts only; contact-level detail never leaves the phone.
 - `dns_summary` lists every day of the range; a day with no lookups says the phone was not using the server, and no lookups
   at all is an error, never an empty answer.
-- Mood, 1 to 5, one tap, after a try on a closed app at most every 2 hours (a notification). Kept on the phone (`mood` in the
-  MCP, and in `day_scores`).
+- Mood, 1 to 5, after a try on a closed app at most every 2 hours (a notification). 5 is one tap; 1 to 4 open a field for his own
+  words (optional, Save or Skip; a screen left after picking keeps the score), here and on the center prompt (2026-12-16). Kept
+  on the phone (`mood` in the MCP, and in `day_scores`, with `note`).
 - The center prompt (spec N2): a card in the middle of the screen at the first unlock after 07:45, 13:00 and 19:15 asks the
   mood, 1 to 5. A slot within 10 minutes of a prayer time (computed from the fajr settings: fajr 19 degrees, isha 17, asr one
   shadow, dhuhr and maghrib plus 5 min) moves 15 minutes later; none at or after 21:30. Never over a call or with Maps or

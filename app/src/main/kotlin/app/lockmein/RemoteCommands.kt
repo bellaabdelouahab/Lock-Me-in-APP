@@ -56,7 +56,7 @@ class RemoteCommands(private val context: Context) {
                 val start = s("start")?.let(LocalDate::parse) ?: end.minusDays(6)
                 buildJsonArray {
                     MoodLog(context).read().filter { val d = it.at.atZone(zone).toLocalDate(); !d.isBefore(start) && !d.isAfter(end) }.forEach {
-                        add(buildJsonObject { put("at", it.at.atZone(zone).toLocalDateTime().toString()); put("score", it.score); put("asked", it.asked) })
+                        add(buildJsonObject { put("at", it.at.atZone(zone).toLocalDateTime().toString()); put("score", it.score); put("asked", it.asked); put("note", it.note) })
                     }
                 }
             }
@@ -299,7 +299,7 @@ class RemoteCommands(private val context: Context) {
             put("requests_to_open_up", d.loosenAsked)
             put("tightenings", d.tightened)
             put("top_apps", buildJsonArray { d.topApps.forEach { a -> add(buildJsonObject { put("app", name(a.pkg)); put("minutes", a.millis / 60_000) }) } })
-            put("moods", buildJsonArray { d.moods.forEach { m -> add(buildJsonObject { put("at", hms.format(m.at.atZone(zone))); put("score", m.score); put("asked", m.asked) }) } })
+            put("moods", buildJsonArray { d.moods.forEach { m -> add(buildJsonObject { put("at", hms.format(m.at.atZone(zone))); put("score", m.score); put("asked", m.asked); put("note", m.note) }) } })
             put("center_prompts", buildJsonArray {
                 PromptLog(context).read().filter { it.at.atZone(zone).toLocalDate() == day }.forEach { p ->
                     add(buildJsonObject {
@@ -447,7 +447,7 @@ class RemoteCommands(private val context: Context) {
                 put("notification_access", NotifyListener.enabled(context))
             })
             put("moods", buildJsonArray {
-                d.moods.forEach { m -> add(buildJsonObject { put("slot", m.asked.removePrefix("prompt ")); put("at", t(m.at)); put("score", m.score) }) }
+                d.moods.forEach { m -> add(buildJsonObject { put("slot", m.asked.removePrefix("prompt ")); put("at", t(m.at)); put("score", m.score); put("note", m.note?.take(200)) }) }
                 PromptLog(context).read().filter { it.at.atZone(zone).toLocalDate() == day && it.score == null }.forEach { p ->
                     add(buildJsonObject { put("slot", p.slot); put("at", t(p.at)); put("result", p.result) })
                 }

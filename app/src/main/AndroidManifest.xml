@@ -53,6 +53,7 @@
         <activity
             android:name=".PromptActivity"
             android:exported="false"
+            android:windowSoftInputMode="adjustResize"
             android:excludeFromRecents="true"
             android:taskAffinity=""
             android:theme="@android:style/Theme.Material.Light.Dialog.NoActionBar" />
@@ -68,6 +69,7 @@
         <activity
             android:name=".MoodActivity"
             android:exported="false"
+            android:windowSoftInputMode="adjustResize"
             android:excludeFromRecents="true"
             android:taskAffinity=""
             android:theme="@android:style/Theme.Material.Light.Dialog.NoActionBar" />

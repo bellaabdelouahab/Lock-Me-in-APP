@@ -49,7 +49,9 @@ class FilterService : AccessibilityService() {
     /** The task prompt (spec of 2026-12-06), drawn by this service so back and home cannot close it. */
     var taskOverlay: TaskOverlay? = null
         private set
-    private var blockCard: BlockCard? = null
+    @VisibleForTesting
+    var blockCard: BlockCard? = null
+        private set
     var decisionMachine = FilterDecisionMachine()
         internal set
 
@@ -637,20 +639,33 @@ class FilterService : AccessibilityService() {
         return "Saved"
     }
 
+    @VisibleForTesting
+    fun closeCardForTesting(pkg: String, scores: FilterScores, now: Instant) = recordBlock(pkg, scores, now)
+
     /** Keeps the block's record (scores, frames, thresholds) and its screenshot for training, and shows the close card. */
     private fun recordBlock(pkg: String, scores: FilterScores, now: Instant) {
         val saved = warningSaved
         warningSaved = null
         val jpeg = lastHitJpeg?.takeIf { System.currentTimeMillis() - it.first < FeedbackStore.PENDING_MS }?.second
         lastHitJpeg = null
-        if (saved == null) {
-            val record = blockRecord(pkg, scores, now)
-            val store = FeedbackStore(this)
-            // A close he lets stand is a real hit for training (FEATURES 3.20): its screenshot is kept, encrypted, until sent.
-            serviceScope.launch(Dispatchers.IO) { runCatching { store.add(record); if (jpeg != null) store.keepImage(record.id, jpeg) } }
-        }
         val label = runCatching { DeviceInventory(this).label(pkg) }.getOrDefault(pkg).ifBlank { pkg }
-        blockCard?.show(label, if (saved != null) "Saved as a false alarm for training." else "The screen filter saw sexual or revealing content.")
+        if (saved != null) {
+            blockCard?.show(label, "Saved as a false alarm for training.")
+            return
+        }
+        val record = blockRecord(pkg, scores, now)
+        val store = FeedbackStore(this)
+        // A close he lets stand is a real hit for training (FEATURES 3.20): its screenshot is kept, encrypted, until sent.
+        val kept = serviceScope.launch(Dispatchers.IO) { runCatching { store.add(record); if (jpeg != null) store.keepImage(record.id, jpeg) } }
+        // "Wrong?" on the close card, for a close he had no time to answer on the warning: the same save, once the record is in.
+        blockCard?.show(label, "The screen filter saw sexual or revealing content.") { done ->
+            serviceScope.launch(Dispatchers.IO) {
+                kept.join()
+                val ok = runCatching { store.saveForReview(record.id, jpeg) }.getOrDefault(false)
+                if (ok) EventLog(this@FilterService).add(EventKind.FILTER_SAVED, "${record.pkg} after the close (${store.savesToday()} today)")
+                done(if (ok) "Saved" else "Not saved")
+            }
+        }
     }
 
     companion object {

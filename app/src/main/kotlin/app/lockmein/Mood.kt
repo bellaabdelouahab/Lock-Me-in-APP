@@ -17,6 +17,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.FilledTonalButton
@@ -40,9 +41,9 @@ import java.util.concurrent.Executors
 class MoodLog(context: Context) {
     private val file = File(context.noBackupFilesDir, "mood.log")
 
-    fun add(score: Int, asked: String, at: Instant = Instant.now()) {
+    fun add(score: Int, asked: String, at: Instant = Instant.now(), note: String? = null) {
         require(score in 1..5)
-        val line = MoodEntry.encode(MoodEntry(at, score, asked)) + "\n"
+        val line = MoodEntry.encode(MoodEntry(at, score, asked, note)) + "\n"
         writer.execute { runCatching { file.parentFile?.mkdirs(); file.appendText(line) } }
     }
 
@@ -131,34 +132,80 @@ object MoodAsk {
     }
 }
 
-/** Five buttons and nothing else: the score is saved and the screen closes. */
+/**
+ * The score buttons, shared by the mood screen and the center prompt. 5 is saved at once; 1 to 4 open a field for his own words
+ * (optional): "Save" keeps both, "Skip" the score alone. [picked] holds a score chosen and not saved yet, so a screen left
+ * before "Save" can still keep it.
+ */
+@androidx.compose.runtime.Composable
+fun MoodPicker(picked: androidx.compose.runtime.MutableState<Int?>, onSave: (score: Int, note: String?) -> Unit, footer: @androidx.compose.runtime.Composable () -> Unit) {
+    val note = androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf("") }
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("How is your mood right now?", style = MaterialTheme.typography.titleLarge)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            (1..5).forEach { score ->
+                val chosen = picked.value == score
+                FilledTonalButton(
+                    onClick = { if (score == 5) onSave(5, null) else picked.value = score },
+                    modifier = Modifier.size(52.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+                    colors = if (chosen) androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(
+                        containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary,
+                    ) else androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(),
+                ) { Text("$score", style = MaterialTheme.typography.titleLarge) }
+            }
+        }
+        Text("1 low   ...   5 good", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val score = picked.value
+        if (score != null) {
+            androidx.compose.material3.OutlinedTextField(
+                value = note.value,
+                onValueChange = { note.value = it.take(MoodEntry.NOTE_MAX) },
+                label = { Text("What is behind the $score? (optional)") },
+                minLines = 2,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                TextButton(onClick = { onSave(score, null) }) { Text("Skip") }
+                androidx.compose.material3.Button(onClick = { onSave(score, note.value.ifBlank { null }) }) { Text("Save") }
+            }
+        } else footer()
+    }
+}
+
+/** The mood screen from a notification: [MoodPicker], then it closes. Left after picking 1 to 4, the score is still kept. */
 class MoodActivity : ComponentActivity() {
+    private val picked = androidx.compose.runtime.mutableStateOf<Int?>(null)
+    private var saved = false
+    private lateinit var asked: String
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val asked = intent.getStringExtra(ASKED) ?: MoodEntry.BY_HAND
+        asked = intent.getStringExtra(ASKED) ?: MoodEntry.BY_HAND
         MoodAsk.cancel(this)
         setContent {
             LockTheme {
                 Surface(shape = MaterialTheme.shapes.extraLarge, tonalElevation = 6.dp) {
-                    Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("How is your mood right now?", style = MaterialTheme.typography.titleMedium)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            (1..5).forEach { score ->
-                                FilledTonalButton(onClick = { MoodLog(this@MoodActivity).add(score, asked); finish() }, modifier = Modifier.size(52.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
-                                    Text("$score", style = MaterialTheme.typography.titleLarge)
-                                }
-                            }
+                    Column(Modifier.padding(24.dp)) {
+                        MoodPicker(picked, onSave = { score, note -> save(score, note) }) {
+                            TextButton(onClick = { finish() }) { Text("Not now") }
                         }
-                        Row(Modifier, horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("1 low", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text("   ...   ", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text("5 good", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        TextButton(onClick = { finish() }) { Text("Not now") }
                     }
                 }
             }
         }
+    }
+
+    private fun save(score: Int, note: String?) {
+        if (saved) return
+        saved = true
+        MoodLog(this).add(score, asked, note = note)
+        finish()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) picked.value?.let { save(it, null) }
     }
 
     companion object {

@@ -8,7 +8,6 @@ import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 
@@ -30,89 +29,60 @@ class FilterOverlay(private val context: Context) {
      */
     fun show(seconds: Int = 5, onWrong: (() -> String)? = null) {
         if (view != null) return
-        val message = { left: Int -> "Sexual or revealing content. Leave it in $left s or the app closes for 30 s." }
-
         val density = context.resources.displayMetrics.density
         val dp = { value: Int -> (value * density).toInt() }
+        val accent = Color.parseColor("#E06A3B") // Palette.Attention
 
-        val root = LinearLayout(context).apply {
+        // The seconds left, big, in a ring on the left.
+        val count = TextView(context).apply {
+            text = "$seconds"
+            setTextColor(Color.WHITE)
+            textSize = 22f
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#2B1D18"))
+                setStroke(dp(2), accent)
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(52), dp(52)).apply { rightMargin = dp(14) }
+        }
+
+        val textCol = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f)
+            addView(TextView(context).apply {
+                text = "Screen filter"
+                setTextColor(Color.WHITE)
+                textSize = 16f
+                setTypeface(null, Typeface.BOLD)
+            })
+            addView(TextView(context).apply {
+                text = "Sexual or revealing content. Leave it, or the app closes for 30 s."
+                setTextColor(Color.parseColor("#E6E0E9"))
+                textSize = 14f
+                setPadding(0, dp(4), 0, 0)
+            })
+        }
+
+        val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(16), dp(12), dp(16), dp(12))
-
-            // Calm dark surface card with warm accent border
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#1C1B1F")) // Material 3 surface
-                setStroke(dp(1), Color.parseColor("#E06A3B")) // Palette.Attention
-                cornerRadius = density * 12f
-            }
-
-            // Layout params with margins
-            val lp = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply {
-                setMargins(dp(16), 0, dp(16), 0)
-            }
-            layoutParams = lp
-
-            // Warning Icon
-            val icon = ImageView(context).apply {
-                setImageResource(android.R.drawable.ic_dialog_alert)
-                setColorFilter(Color.parseColor("#E06A3B"))
-                layoutParams = LinearLayout.LayoutParams(dp(24), dp(24)).apply {
-                    rightMargin = dp(12)
-                }
-            }
-            addView(icon)
-
-            // Text column
-            val textCol = LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f)
-
-                val title = TextView(context).apply {
-                    text = "Screen Filter"
-                    setTextColor(Color.WHITE)
-                    textSize = 14f
-                    setTypeface(null, Typeface.BOLD)
-                }
-                addView(title)
-
-                val body = TextView(context).apply {
-                    text = message(seconds)
-                    // Counts down once a second while the banner is up.
-                    var left = seconds
-                    val tick = object : Runnable {
-                        override fun run() {
-                            if (view == null || left <= 1) return
-                            left--
-                            text = message(left)
-                            postDelayed(this, 1000)
-                        }
-                    }
-                    postDelayed(tick, 1000)
-                    setTextColor(Color.parseColor("#CAC4D0"))
-                    textSize = 12f
-                }
-                addView(body)
-            }
+            minimumHeight = dp(76)
+            addView(count)
             addView(textCol)
-
             if (onWrong != null) {
                 val wrong = TextView(context).apply {
                     text = "Wrong?"
                     setTextColor(Color.WHITE)
-                    textSize = 13f
+                    textSize = 15f
                     setTypeface(null, Typeface.BOLD)
-                    setPadding(dp(12), dp(8), dp(12), dp(8))
+                    setPadding(dp(16), dp(12), dp(16), dp(12))
                     background = GradientDrawable().apply {
                         setStroke(dp(1), Color.parseColor("#938F99"))
-                        cornerRadius = density * 16f
+                        cornerRadius = density * 22f
                     }
-                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                        leftMargin = dp(8)
-                    }
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(10) }
                     contentDescription = "Wrong? Save this screen for review"
                 }
                 wrong.setOnClickListener {
@@ -125,7 +95,44 @@ class FilterOverlay(private val context: Context) {
             }
         }
 
-        // Window parameters: non-blocking, top-pinned banner
+        // A bar along the bottom that empties over the countdown.
+        val bar = View(context).apply {
+            background = GradientDrawable().apply { setColor(accent); cornerRadius = density * 2f }
+            pivotX = 0f
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(4)).apply { topMargin = dp(12) }
+        }
+
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(18), dp(18), dp(14))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#F21C1B1F"))
+                setStroke(dp(2), accent)
+                cornerRadius = density * 20f
+            }
+            elevation = density * 8f
+            addView(row)
+            addView(bar)
+        }
+        val frame = android.widget.FrameLayout(context).apply {
+            setPadding(dp(12), 0, dp(12), 0)
+            addView(root, android.widget.FrameLayout.LayoutParams(android.widget.FrameLayout.LayoutParams.MATCH_PARENT, android.widget.FrameLayout.LayoutParams.WRAP_CONTENT))
+        }
+
+        // Counts down once a second while the banner is up.
+        var left = seconds
+        val tick = object : Runnable {
+            override fun run() {
+                if (view == null || left <= 1) return
+                left--
+                count.text = "$left"
+                count.postDelayed(this, 1000)
+            }
+        }
+        count.postDelayed(tick, 1000)
+        bar.animate().scaleX(0f).setDuration(seconds * 1000L).setInterpolator(android.view.animation.LinearInterpolator()).start()
+
+        // Non-blocking, pinned near the top: he can still scroll away or switch apps during the countdown.
         val params = WindowManager.LayoutParams().apply {
             type = WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
             format = PixelFormat.TRANSLUCENT
@@ -139,8 +146,8 @@ class FilterOverlay(private val context: Context) {
         }
 
         runCatching {
-            windowManager.addView(root, params)
-            view = root
+            windowManager.addView(frame, params)
+            view = frame
         }
     }
 
