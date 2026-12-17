@@ -100,6 +100,8 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         Recents.apply(this)
+        // The top-bar update icon: at most every 30 minutes (the check is throttled inside).
+        if (!BuildConfig.PREVIEW) Thread { runCatching { Updater.checkIfDue() } }.start()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

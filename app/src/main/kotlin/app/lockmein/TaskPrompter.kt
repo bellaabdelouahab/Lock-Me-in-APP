@@ -79,7 +79,14 @@ object TaskPrompter {
         }
     }
 
-    fun onUnlock(context: Context) = tick(context, fetch = true)
+    /** Each unlock: the prompt waits about 3 s, so it never meets him the instant the phone opens (2026-12-17). */
+    fun onUnlock(context: Context) {
+        unlockedAtMs = android.os.SystemClock.elapsedRealtime()
+        main.postDelayed({ tick(context, fetch = true) }, UNLOCK_DELAY_MS + 200)
+    }
+
+    @Volatile private var unlockedAtMs = 0L
+    private const val UNLOCK_DELAY_MS = 3_000L
 
     /** From the filter at each app change: a window app opened while "Doing it now" stands owes one more prompt. */
     fun onForeground(context: Context, pkg: String) {
@@ -150,12 +157,16 @@ object TaskPrompter {
         val at = now(context)
         val left = ((w.endMs - at) / 60_000).coerceAtLeast(1)
         val day = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).toLocalDate()
-        overlay.show(w, left, TaskPromptRules.canSnooze(r), TaskPromptRules.canPause(store.pausesOn(day)), object : TaskOverlay.Answers {
+        overlay.show(w, left, r.snoozes, TaskPromptRules.canPause(store.pausesOn(day)), object : TaskOverlay.Answers {
             override fun doing() = answer(context, w, TaskAnswer.DOING)
             override fun done(floorOnly: Boolean) = answer(context, w, if (floorOnly) TaskAnswer.FLOOR_DONE else TaskAnswer.DONE)
             override fun later(minutes: Int) {
                 overlay.dismiss()
                 worker.execute { runCatching { update(context, w) { TaskPromptRules.snoozed(it, now(context), minutes) } } }
+            }
+            override fun hide() {
+                overlay.dismiss()
+                worker.execute { runCatching { update(context, w) { TaskPromptRules.hidden(it, now(context)) } } }
             }
             override fun notNow(reason: String) = answer(context, w, TaskAnswer.NOT_NOW, reason)
             override fun other() { overlay.dismiss(); TaskReasonActivity.open(context, w, TaskReasonActivity.MODE_OTHER) }
@@ -190,7 +201,8 @@ object TaskPrompter {
                         TaskReason.NOT_TODAY -> "not_today"; TaskReason.NO_TIME -> "no_time"; TaskReason.BLOCKED -> "blocked"
                         TaskReason.DONT_WANT -> "dont_want"; null -> null; else -> "other"
                     }
-                    TaskRepo.act(app, w.taskId, action, reason = why, words = text, source = "prompt")
+                    // From the prompt, "Not today" is a skip for today: the item leaves Today (a one-off moves to tomorrow).
+                    TaskRepo.act(app, w.taskId, action, reason = why, words = text, source = "prompt", tomorrow = answer == TaskAnswer.NOT_NOW)
                 } else if (TaskPromptRules.isDone(answer)) {
                     val store = Store(app)
                     store.addPendingDone(w.taskId)
@@ -225,6 +237,10 @@ object TaskPrompter {
     private fun blocked(context: Context): Boolean {
         if (!context.getSystemService(PowerManager::class.java).isInteractive) return true
         if (context.getSystemService(KeyguardManager::class.java).isKeyguardLocked) return true
+        if (unlockedAtMs != 0L && android.os.SystemClock.elapsedRealtime() - unlockedAtMs < UNLOCK_DELAY_MS) return true
+        // Casting, mirroring or a presentation screen: never shown on another screen (screen recording is not always visible to apps).
+        val displays = context.getSystemService(android.hardware.display.DisplayManager::class.java)
+        if (displays.displays.size > 1 || displays.getDisplays(android.hardware.display.DisplayManager.DISPLAY_CATEGORY_PRESENTATION).isNotEmpty()) return true
         val mode = context.getSystemService(AudioManager::class.java).mode
         if (mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_IN_COMMUNICATION || mode == AudioManager.MODE_RINGTONE) return true
         if (camerasInUse.isNotEmpty() || LockState(context).bankPause != null) return true

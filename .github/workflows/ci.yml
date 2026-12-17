@@ -191,6 +191,7 @@ jobs:
           code=$((100 + GITHUB_RUN_NUMBER)); name="0.4.$GITHUB_RUN_NUMBER"
           notes=$(git log -1 --pretty=%s)
           patches=$(python3 scripts/delta.py index dist)
-          jq -n --argjson code "$code" --arg name "$name" --arg notes "$notes" --argjson patches "$patches" '{versionCode: $code, versionName: $name, notes: $notes, patches: $patches}' > dist/version.json
+          sha=$(cd dist && for k in preview test-build sealed; do [ -f "lock-me-in-$k.apk" ] && printf '{"%s":"%s"}\n' "$k" "$(sha256sum "lock-me-in-$k.apk" | cut -d' ' -f1)"; done | jq -s 'add // {}')
+          jq -n --argjson code "$code" --arg name "$name" --arg notes "$notes" --argjson patches "$patches" --argjson sha "$sha" '{versionCode: $code, versionName: $name, notes: $notes, patches: $patches, sha256: $sha}' > dist/version.json
           cat dist/version.json
           gh release create "v$name" dist/* --title "Lock Me In $name" --notes "$notes" --latest

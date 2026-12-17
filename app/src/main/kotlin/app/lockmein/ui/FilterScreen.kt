@@ -173,6 +173,16 @@ fun FilterScreen(onBack: () -> Unit) {
             }
         }
 
+        // 2026-12-17: his why for each "Wrong?" claim, any time (no screen shown here), read by the review and the MCP.
+        val claims = waiting.filter { now.toEpochMilli() - it.atMillis < 3 * 24 * 3600_000L }.sortedByDescending { it.atMillis }.take(10)
+        if (claims.isNotEmpty()) {
+            Heading("Your \"Wrong?\" claims")
+            for (r in claims) InfoCard {
+                Text("${inventory.label(r.pkg)} · ${dayHm.format(r.at)}", style = MaterialTheme.typography.titleSmall)
+                WhyField(r.reason, "Why was it wrong? (optional)") { text -> scope.background({ store.setClaimReason(r.id, text) }) { version++ } }
+            }
+        }
+
         Heading("Look at saved screens (optional)")
         if (!open) {
             InfoCard {

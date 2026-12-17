@@ -12,7 +12,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /** The newest build published on GitHub (version.json next to the APKs of the latest release). */
-data class Release(val code: Int, val name: String, val notes: String, val patch: Patch? = null)
+data class Release(val code: Int, val name: String, val notes: String, val patch: Patch? = null, val sha256: String? = null)
 
 /** A small update (FEATURES 3.19): the file that turns this exact installed version into the new one. */
 data class Patch(val file: String, val size: Long)
@@ -37,8 +37,40 @@ object Updater {
         val patch = json.optJSONObject("patches")?.optJSONArray(kind)?.let { list ->
             (0 until list.length()).map { list.getJSONObject(it) }.firstOrNull { it.optInt("from") == BuildConfig.VERSION_CODE }
         }?.let { Patch(it.getString("file"), it.getLong("size")) }
-        Release(json.getInt("versionCode"), json.getString("versionName"), json.optString("notes"), patch)
+        val sha = json.optJSONObject("sha256")?.optString(kind)?.ifBlank { null }
+        Release(json.getInt("versionCode"), json.getString("versionName"), json.optString("notes"), patch, sha)
     }.getOrNull()
+
+    /** What the top-bar icon shows: a newer release, the download progress, or why the last try failed. */
+    data class State(val available: Release? = null, val progress: Float? = null, val error: String? = null)
+
+    private val _state = kotlinx.coroutines.flow.MutableStateFlow(State())
+    val state: kotlinx.coroutines.flow.StateFlow<State> = _state
+
+    @Volatile private var lastCheckMs = 0L
+    private const val CHECK_EVERY_MS = 30 * 60_000L
+
+    /**
+     * Looks for a newer release at most every 30 minutes (on app open and resume, and from the watcher, so the night is covered
+     * too). Blocks; call it off the main thread.
+     */
+    fun checkIfDue(force: Boolean = false) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (!force && lastCheckMs != 0L && now - lastCheckMs < CHECK_EVERY_MS) return
+        lastCheckMs = now
+        val release = latest() ?: return
+        _state.value = _state.value.copy(available = release.takeIf { isNewer(it) })
+    }
+
+    /** The top-bar icon's tap: downloads with progress, checks the fingerprint, installs (silently as device owner). */
+    fun installFromBar(context: Context) {
+        if (_state.value.progress != null) return
+        _state.value = _state.value.copy(progress = 0f, error = null)
+        Thread {
+            val error = install(context) { p -> _state.value = _state.value.copy(progress = p) }
+            _state.value = _state.value.copy(progress = null, error = error)
+        }.start()
+    }
 
     fun isNewer(release: Release?) = release != null && release.code > BuildConfig.VERSION_CODE
 
@@ -50,12 +82,15 @@ object Updater {
      */
     fun install(context: Context, progress: (Float) -> Unit): String? {
         saveResult(context, "")
-        val patch = latest()?.patch
+        val release = latest() ?: return "No release found (offline?)."
+        // Never down: only a newer version code installs (Android refuses an older one too, and any other signing key).
+        if (!isNewer(release)) return "No newer version to install."
+        val patch = release.patch
         if (patch != null) {
             val patched = runCatching { session(context) { installer, id -> writePatched(context, installer, id, patch, progress) } }
             if (patched.isSuccess) return null
         }
-        return runCatching { session(context) { installer, id -> writeFull(installer, id, progress) }; null }
+        return runCatching { session(context) { installer, id -> writeFull(installer, id, release.sha256, progress) }; null }
             .getOrElse { "The update could not be downloaded: ${it.message ?: "no connection"}" }
     }
 
@@ -78,16 +113,20 @@ object Updater {
         }
     }
 
-    private fun writeFull(installer: PackageInstaller, id: Int, progress: (Float) -> Unit) {
+    /** Writes the whole APK; when the release gives its sha256, a download that does not match is refused before Android sees it. */
+    private fun writeFull(installer: PackageInstaller, id: Int, sha256: String?, progress: (Float) -> Unit) {
         installer.openSession(id).use { session ->
             val connection = open("$BASE/lock-me-in-$kind.apk")
             val total = connection.contentLengthLong.takeIf { it > 0 }
-            connection.inputStream.use { input ->
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+            java.security.DigestInputStream(connection.inputStream, digest).use { input ->
                 session.openWrite("update.apk", 0, total ?: -1).use { out ->
                     copy(input, out) { done -> if (total != null) progress(done.toFloat() / total) }
                     session.fsync(out)
                 }
             }
+            val got = digest.digest().joinToString("") { "%02x".format(it) }
+            if (sha256 != null && !got.equals(sha256, ignoreCase = true)) error("the download's fingerprint does not match the release")
         }
     }
 

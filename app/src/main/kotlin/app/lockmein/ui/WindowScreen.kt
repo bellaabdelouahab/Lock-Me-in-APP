@@ -155,6 +155,7 @@ fun WindowScreen(onBack: () -> Unit) {
                                 }
                             }
                             Text(timesAsked, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            WhyField(request.reason, "Why do you want this?") { manager.setRequestReason(request.id, it); version++ }
                         }
                         StatusBadge(
                             kind = if (canApprove) StatusKind.OK else StatusKind.ATTENTION,

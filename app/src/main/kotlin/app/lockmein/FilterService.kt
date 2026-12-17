@@ -650,7 +650,7 @@ class FilterService : AccessibilityService() {
         lastHitJpeg = null
         val label = runCatching { DeviceInventory(this).label(pkg) }.getOrDefault(pkg).ifBlank { pkg }
         if (saved != null) {
-            blockCard?.show(label, "Saved as a false alarm for training.")
+            blockCard?.show(label, "Saved as a false alarm. Say why in Lock Me In, Screen filter (optional).")
             return
         }
         val record = blockRecord(pkg, scores, now)

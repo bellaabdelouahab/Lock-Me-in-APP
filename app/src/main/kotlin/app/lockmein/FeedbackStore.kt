@@ -92,6 +92,12 @@ class FeedbackStore(private val context: Context) {
     fun image(record: BlockRecord): ByteArray? =
         if (!record.hasImage) null else runCatching { decrypt(image(record.id).readBytes()) }.getOrNull()
 
+    /** His why for a "Wrong?" claim, in his words (2026-12-17). Only on a claim still waiting; the label is not changed. */
+    @Synchronized
+    fun setClaimReason(id: String, reason: String) {
+        write(records().map { if (it.id == id && it.label == BlockLabel.CLAIMED_FALSE) it.copy(reason = reason.trim().take(300).ifEmpty { null }) else it })
+    }
+
     @Synchronized
     fun label(id: String, label: BlockLabel, now: Instant, reason: String? = null) {
         val updated = Feedback.label(records(), id, label, now, reason)

@@ -50,6 +50,7 @@ class FilterWatcher : Service() {
             TaskPrompter.tick(this@FilterWatcher)
             // The day's tasks for the task screens and their rings: every 10 minutes.
             if (System.currentTimeMillis() - TaskRepo.sync.value.fetchedAt > 10 * 60_000L && !TaskRepo.sync.value.busy) TaskRepo.refresh(this@FilterWatcher)
+            passWorker.execute { runCatching { Updater.checkIfDue() } } // throttled to every 30 min; keeps the icon right overnight
             // Spec D1: an automatic bank pause ends when the bank app leaves or after 10 minutes.
             if (LockState(this@FilterWatcher).bankPause != null) passWorker.execute { runCatching { BankPauses.tick(this@FilterWatcher) } }
             else if (LockState(this@FilterWatcher).devOffForBank) passWorker.execute { runCatching { BankPauses.restoreDevOptions(this@FilterWatcher) } }

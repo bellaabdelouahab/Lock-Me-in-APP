@@ -62,6 +62,15 @@ class TaskPromptTest {
         Thread.sleep(300) // the answer is saved on the prompt's own thread
     }
 
+    private fun hold(label: String) {
+        var ok = false
+        instrumentation.runOnMainSync { ok = overlay().holdForTesting(label) }
+        assertTrue("no hold button \"$label\"", ok)
+        Thread.sleep(300)
+    }
+
+    private fun reveal() = hold("Hold to reveal")
+
     private fun has(label: String): Boolean {
         var ok = false
         instrumentation.runOnMainSync { ok = overlay().hasButton(label) }
@@ -80,6 +89,7 @@ class TaskPromptTest {
     fun setUp() {
         shell("input keyevent KEYCODE_WAKEUP")
         shell("wm dismiss-keyguard")
+        Thread.sleep(3_500) // the prompt waits 3 s after an unlock
         val me = "app.lockmein/.FilterService:app.lockmein/app.lockmein.FilterService"
         shell("settings put secure enabled_accessibility_services $me")
         shell("settings put secure accessibility_enabled 1")
@@ -105,19 +115,26 @@ class TaskPromptTest {
         step(start + min)
         waitShowing(true)
         assertEquals(9001L, overlay().showing?.taskId)
-        tap("Later 5 min")
+        // Discreet first: only the time and "Task due"; the task and its answers after holding.
+        assertFalse(has("Start now"))
+        reveal()
+        assertTrue(has("Start now"))
+        tap("5 min")
         waitShowing(false)
         step(start + 4 * min)
         waitShowing(false)
         step(start + 6 * min)
         waitShowing(true)
-        tap("Later 15 min")
+        reveal()
+        tap("15 min")
         step(start + 22 * min)
         waitShowing(true)
-        assertFalse("both laters used", has("Later 5 min") || has("Later 15 min"))
-        tap("Not now…")
-        assertTrue(has("Not today"))
+        reveal()
+        assertFalse("both snoozes used", has("5 min") || has("15 min") || has("30 min"))
+        tap("Not today…")
         tap("No time")
+        assertFalse("the anchor's skip is a hold, not a tap", has("Skip for today"))
+        hold("Hold: skip for today")
         waitShowing(false)
         val r = record()
         assertEquals(TaskAnswer.NOT_NOW, r.answer)
@@ -132,6 +149,7 @@ class TaskPromptTest {
     fun doneAndFloorDoneCloseTheWindowAndTickTheTask() {
         step(start + min)
         waitShowing(true)
+        reveal()
         assertTrue(has("Floor done"))
         tap("Done")
         waitShowing(false)
@@ -145,7 +163,8 @@ class TaskPromptTest {
     fun aWindowNobodyAnsweredIsLoggedAsNeverAnswered() {
         step(start + min)
         waitShowing(true)
-        tap("Later 15 min")
+        reveal()
+        tap("15 min")
         step(start + 31 * min)
         val logged = TaskPromptLog(context).read().single { it.taskId == 9001L }
         assertEquals(TaskAnswer.NEVER_ANSWERED, logged.answer)
@@ -177,5 +196,33 @@ class TaskPromptTest {
         step(start + 2 * min)
         waitShowing(true)
         assertNotNull(overlay().showing)
+    }
+
+    @Test
+    fun notNowHidesAtOnceAndAsksAgainInThirtyMinutesWithoutASkip() {
+        step(start + min)
+        waitShowing(true)
+        tap("Not now")
+        waitShowing(false)
+        step(start + 20 * min)
+        waitShowing(false)
+        step(start + 32 * min)
+        waitShowing(true)
+        val r = TaskPrompter.records(context).single { it.taskId == 9001L }
+        assertEquals(1, r.hides)
+        assertEquals(0, r.snoozes)
+        assertEquals(null, r.answer)
+    }
+
+    @Test
+    fun aPrivateTaskNeverShowsItsTitle() {
+        TaskPrompter.setTasksForTesting(context, listOf(anchor.copy(labels = listOf("private"))))
+        step(start + min)
+        waitShowing(true)
+        reveal()
+        var titleShown = true
+        instrumentation.runOnMainSync { titleShown = overlay().textShownForTesting(anchor.title) }
+        assertFalse(titleShown)
+        assertTrue(has("Start now"))
     }
 }

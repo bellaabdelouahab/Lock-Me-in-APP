@@ -245,6 +245,12 @@ app: the relay reads them through the task app's own MCP (`TASKS_MCP_URL` on the
   opened: then one more), Done, Floor done (counts as done), Later 5 or 15 min (twice a window; then only an answer or a
   reason closes it), Not now with a reason (not today, no time, blocked, don't want to, or other in his own words, typed or
   spoken). Leaving the reason screen without saving puts the prompt back.
+- **Since 2026-12-17 (his brief):** discreet first: the first screen shows only the due time, a clock and "Task due"; the task
+  shows after holding "Hold to reveal" 1 s. "Not now" on both screens hides it at once and asks again in 30 min (the window
+  stretches to allow it); not a skip and not a snooze, counted as `not_now_hides`. Snoozes are 5, 15 or 30 min, two a window,
+  shown as two dots. "Not today…" takes an optional reason (no time, blocked, don't want, other in his words) then "Skip for
+  today", held 1 s for the anchor and bedtime; the item leaves Today (a one-off moves to tomorrow). A task labelled `private`
+  never shows its title on the prompt. It waits 3 s after an unlock, and never shows while the screen is cast or mirrored.
 - **Never a lock:** "Not now" with a reason always closes it. A 2-hour pause from the prompt, once a day, with a reason, logged
   as TASK_PROMPT_PAUSED. A longer pause is a settings change through the Sunday window.
 - **Logged:** at each window's end, once, per task per day: prompts shown, laters used, the answer (or never answered), the
@@ -264,6 +270,10 @@ Plan: docs/PLAN-TASKS.md. Decisions: docs/MERGE-DECISIONS.md (accepted 2026-12-1
 - Daily items never wait as decisions (D1): the server logs a missed day and moves the item to today, at most every 5 minutes on a read and every 30 minutes at night.
 - Server: server/tasks.py in the relay, routes /phone/day, act, edit, add, routine, mode, scores, and MCP tools task_answers and set_day_mode. Vikunja stays the store of record behind the tasks MCP for now; the extra fields (short, place, floor, insist, kind) and the answers live in DATA_DIR/tasks.db. Switching off Vikunja waits for his yes.
 - Local first: the last day is kept on the phone (no backup) and changes wait in an outbox when offline.
+- Not now (2026-12-17): the why is optional (no time, blocked, other) and the when is its own choice: a time today, or tomorrow at the same time ("Skip it today" for a daily item). Not wanting it any more is a Drop. A daily item given a new time moves for today only; its own time stays.
+- Undo (2026-12-17): for 6 s after Done, Floor done or Drop an Undo bar shows; undo puts the task back as it was, a repeating one on its previous date with its reminders, and takes the answer out of the log. "Done today" (also at night) lists what was done, each with Reopen.
+- Reasons: a "Wrong?" claim can carry his why (Screen filter page), and each waiting request too (Change requests page); both reach the MCP (filter_blocks, requests).
+- Update icon: the top bar shows an upload arrow with an orange dot and the new version when a newer release exists (checked on open and resume, and by the watcher, at most every 30 min). A tap downloads, checks the APK's sha256 from version.json, and installs silently.
 
 ### 3.26 Accessibility switch (2026-12-17)
 

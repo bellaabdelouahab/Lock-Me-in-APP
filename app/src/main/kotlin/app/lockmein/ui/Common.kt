@@ -1,5 +1,9 @@
 package app.lockmein.ui
 
+import androidx.compose.material.icons.filled.Upload
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.imePadding
 import android.graphics.Bitmap
@@ -177,7 +181,7 @@ fun Page(
                         }
                     }
                 },
-                actions = actions,
+                actions = { UpdateAction(); actions() },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background,
                     titleContentColor = MaterialTheme.colorScheme.onSurface,
@@ -896,5 +900,45 @@ fun MultiAppPicker(
 fun AppPicker(choices: List<AppInfo>, onDismiss: () -> Unit, onPick: (AppInfo) -> Unit) {
     MultiAppPicker(choices = choices, onDismiss = onDismiss) { picked ->
         picked.firstOrNull()?.let(onPick)
+    }
+}
+
+
+/** A short why in his words, saved with its own button; shows what is saved. */
+@Composable
+fun WhyField(saved: String?, label: String, onSave: (String) -> Unit) {
+    var text by androidx.compose.runtime.saveable.rememberSaveable(saved) { mutableStateOf(saved.orEmpty()) }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        androidx.compose.material3.OutlinedTextField(text, { text = it.take(300) }, label = { Text(label) },
+            modifier = Modifier.weight(1f), maxLines = 3)
+        androidx.compose.material3.TextButton(onClick = { onSave(text) }, enabled = text.trim() != saved.orEmpty()) { Text("Save") }
+    }
+}
+
+
+/**
+ * Top-bar update icon (2026-12-17): shown only when a newer release exists; an upload arrow with an orange dot and the new
+ * version. Tap: downloads with a progress ring, checks the fingerprint and installs; on failure the reason shows and the icon stays.
+ */
+@Composable
+fun UpdateAction() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val st by app.lockmein.Updater.state.collectAsState()
+    val release = st.available ?: return
+    var said by remember(st.error) { mutableStateOf(false) }
+    if (st.error != null && !said) {
+        androidx.compose.runtime.LaunchedEffect(st.error) {
+            android.widget.Toast.makeText(context, "Update failed: ${st.error}", android.widget.Toast.LENGTH_LONG).show(); said = true
+        }
+    }
+    androidx.compose.material3.TextButton(onClick = { app.lockmein.Updater.installFromBar(context) },
+        modifier = Modifier.semantics { contentDescription = "Update to ${release.name}" }) {
+        Box(contentAlignment = Alignment.Center) {
+            val p = st.progress
+            if (p != null) androidx.compose.material3.CircularProgressIndicator(progress = { p }, modifier = Modifier.size(26.dp), strokeWidth = 2.5.dp)
+            Icon(Icons.Filled.Upload, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+            if (p == null) Box(Modifier.align(Alignment.TopEnd).size(8.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Palette.Attention))
+        }
+        Text(" " + release.name, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
     }
 }

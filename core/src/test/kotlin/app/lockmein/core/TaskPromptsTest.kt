@@ -129,4 +129,28 @@ class TaskPromptsTest {
         val r = TaskPromptRecord.of(TaskWindows.of(ts, day, ZoneId.of("UTC")).first(), day)
         assertEquals(listOf(r), TaskPromptCodec.decodeRecords(TaskPromptCodec.encodeRecords(listOf(r))))
     }
+
+    @Test
+    fun notNowHidesForThirtyMinutesWithoutASkipAndComesBackPastTheWindow() {
+        val ws = windows(anchor)
+        val w = ws.single()
+        val r = TaskPromptRules.shown(TaskPromptRecord.of(w, day), ms("18:30"))
+        val hidden = TaskPromptRules.hidden(r, ms("18:40"))
+        assertEquals(1, hidden.hides)
+        assertEquals(0, hidden.snoozes)
+        assertNull(hidden.answer)
+        assertNull(TaskPromptRules.due(ms("18:55"), local(ms("18:55")), ws, listOf(hidden), emptyList(), 0))
+        // The window ended at 19:00; the hidden prompt still asks at 19:10, then the stretched window closes at 19:25.
+        assertEquals(w, TaskPromptRules.due(ms("19:10"), local(ms("19:10")), ws, listOf(hidden), emptyList(), 0))
+        assertNull(TaskPromptRules.ended(hidden, ms("19:20")))
+        assertEquals(TaskAnswer.NEVER_ANSWERED, TaskPromptRules.ended(hidden, ms("19:25"))!!.answer)
+    }
+
+    @Test
+    fun laterTakesThirtyMinutesTooAndAPrivateLabelHidesTheTitle() {
+        val r = TaskPromptRecord.of(windows(anchor).single(), day)
+        assertEquals(ms("19:00"), TaskPromptRules.snoozed(r, ms("18:30"), 30).snoozedUntilMs)
+        assertTrue(windows(anchor.copy(labels = listOf("private"))).single().private)
+        assertFalse(windows(anchor).single().private)
+    }
 }

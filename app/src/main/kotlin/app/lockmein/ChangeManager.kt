@@ -247,6 +247,11 @@ class ChangeManager(private val context: Context) {
     /** The waiting requests, sorted by most asked first. */
     fun requests(): List<ChangeRequest> = Requests.sortByMostAsked(state.requests)
 
+    /** His why for a waiting request. Changes nothing about what the request does or when it can be approved. */
+    fun setRequestReason(id: String, reason: String) {
+        state.requests = Requests.withReason(state.requests, id, reason)
+    }
+
     /** Gives up a waiting request. This closes things, so it is always allowed. */
     fun cancelRequest(id: String, now: Instant = TrustedClock(context).now()): Outcome {
         state.requests = Requests.cancel(state.requests, id)

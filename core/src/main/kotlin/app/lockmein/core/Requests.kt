@@ -57,6 +57,8 @@ data class ChangeRequest(
     val settings: LockConfig? = null,
     /** The settings in force when [settings] was asked for: approving applies only the difference (SettingsDiff.merge). */
     val base: LockConfig? = null,
+    /** His why, in his words, when he asks (2026-12-17: shown to the Sunday review and the MCP). */
+    val reason: String? = null,
 ) {
     val id: String get() = "$kind:$target"
 
@@ -77,6 +79,7 @@ data class ResolvedRequest(
     val requestedAtMillis: Long,
     val resolvedAtMillis: Long,
     val resolution: RequestResolution,
+    val reason: String? = null,
 ) {
     val id: String get() = "$kind:$target"
     val requestedAt: Instant get() = Instant.ofEpochMilli(requestedAtMillis)
@@ -102,6 +105,7 @@ object Requests {
                 requestTimes = existing.requestTimes + nowMillis,
                 settings = if (new.kind == RequestKind.SETTINGS && new.settings != null) new.settings else existing.settings,
                 base = if (new.kind == RequestKind.SETTINGS && new.settings != null) new.base else existing.base,
+                reason = new.reason ?: existing.reason,
             )
             requests.map { if (it.id == new.id) updated else it }
         }
@@ -112,6 +116,10 @@ object Requests {
         requests.sortedWith(compareByDescending<ChangeRequest> { it.count }.thenBy { it.requestedAtMillis })
 
     fun cancel(requests: List<ChangeRequest>, id: String): List<ChangeRequest> = requests.filter { it.id != id }
+
+    /** Sets the why of a waiting request (blank clears it); at most 300 characters. */
+    fun withReason(requests: List<ChangeRequest>, id: String, reason: String): List<ChangeRequest> =
+        requests.map { if (it.id == id) it.copy(reason = reason.trim().take(300).ifEmpty { null }) else it }
 
     fun resolve(
         requests: List<ChangeRequest>,
@@ -127,6 +135,7 @@ object Requests {
             requestedAtMillis = req.requestedAtMillis,
             resolvedAtMillis = now.toEpochMilli(),
             resolution = resolution,
+            reason = req.reason,
         )
         return requests.filter { it.id != id } to resolved
     }

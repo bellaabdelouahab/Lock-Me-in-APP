@@ -36,6 +36,8 @@ data class TaskWindow(
     val endMs: Long,
     val anchor: Boolean,
     val bedtime: Boolean,
+    /** Labelled `private`: the title is never drawn on the prompt, only inside the app (2026-12-17). */
+    val private: Boolean = false,
 )
 
 object TaskWindows {
@@ -79,7 +81,8 @@ object TaskWindows {
         return timed.filter(::prompted).map { t ->
             val next = timed.firstOrNull { it.dueMs > t.dueMs }?.dueMs
             val end = minOf(t.dueMs + minutes(t) * 60_000, next ?: Long.MAX_VALUE)
-            TaskWindow(t.id, t.title.take(200), floor(t.description), t.dueMs, end, isAnchor(t), isBedtime(t))
+            TaskWindow(t.id, t.title.take(200), floor(t.description), t.dueMs, end, isAnchor(t), isBedtime(t),
+                private = t.labels.any { it.equals("private", true) })
         }
     }
 }
@@ -107,6 +110,8 @@ data class TaskPromptRecord(
     val doingExtraDue: Boolean = false,
     val doingExtraUsed: Boolean = false,
     val logged: Boolean = false,
+    /** Discreet "Not now" taps (hidden for 30 min, not a skip and not a later), for the review. */
+    val hides: Int = 0,
 ) {
     val closed: Boolean get() = answer in TaskPromptRules.FINAL
 
@@ -140,6 +145,12 @@ object TaskPromptRules {
     const val HOUR_MS = 60 * 60_000L
     const val PAUSE_MS = 2 * HOUR_MS
 
+    /** The discreet "Not now": hidden this long, then it asks again (the window is stretched to reach that). */
+    const val HIDE_MS = 30 * 60_000L
+
+    /** How long a hidden prompt's window stays open after it comes back. */
+    const val AFTER_HIDE_MS = 15 * 60_000L
+
     /** After this only the bedtime task asks. */
     val LATE: LocalTime = LocalTime.of(21, 30)
 
@@ -169,7 +180,11 @@ object TaskPromptRules {
         if (promptTimesMs.count { nowMs - it in 0 until HOUR_MS } >= MAX_PER_HOUR) return null
         val late = !nowLocal.isBefore(LATE)
         return windows
-            .filter { nowMs >= it.startMs && nowMs < it.endMs && (!late || it.bedtime) }
+            .filter { w ->
+                // A hidden prompt stretched its window (record endMs) so it can ask again after 30 minutes.
+                val end = maxOf(w.endMs, records.firstOrNull { it.taskId == w.taskId && it.startMs == w.startMs }?.endMs ?: 0L)
+                nowMs >= w.startMs && nowMs < end && (!late || w.bedtime)
+            }
             .sortedWith(compareByDescending<TaskWindow> { it.anchor }.thenBy { it.startMs })
             .firstOrNull { w ->
                 val r = records.firstOrNull { it.taskId == w.taskId && it.startMs == w.startMs } ?: return@firstOrNull true
@@ -189,7 +204,7 @@ object TaskPromptRules {
 
     fun snoozed(r: TaskPromptRecord, nowMs: Long, minutes: Int): TaskPromptRecord {
         require(canSnooze(r)) { "both snoozes are used: only a reason closes it" }
-        require(minutes == 5 || minutes == 15) { "later is 5 or 15 minutes" }
+        require(minutes == 5 || minutes == 15 || minutes == 30) { "later is 5, 15 or 30 minutes" }
         return r.copy(snoozes = r.snoozes + 1, snoozedUntilMs = nowMs + minutes * 60_000L)
     }
 
@@ -206,6 +221,13 @@ object TaskPromptRules {
             doingExtraDue = false,
         )
     }
+
+    /**
+     * The discreet "Not now" (2026-12-17): the prompt goes at once and asks again in 30 minutes. Not a skip and not one of the
+     * two laters; counted in [TaskPromptRecord.hides] for the review. The window stretches so the prompt can come back.
+     */
+    fun hidden(r: TaskPromptRecord, nowMs: Long): TaskPromptRecord =
+        r.copy(hides = r.hides + 1, snoozedUntilMs = nowMs + HIDE_MS, endMs = maxOf(r.endMs, nowMs + HIDE_MS + AFTER_HIDE_MS))
 
     /** A window app was opened at a time "Doing it now" stands: one more prompt is owed (once per window). */
     fun windowAppOpened(r: TaskPromptRecord, nowMs: Long): TaskPromptRecord =

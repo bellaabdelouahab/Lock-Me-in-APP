@@ -236,7 +236,7 @@ class RemoteCommands(private val context: Context) {
                     add(buildJsonObject {
                         put("task_id", r.taskId); put("title", r.title); put("anchor", r.anchor); put("bedtime", r.bedtime)
                         put("window_start", at(r.startMs)); put("window_end", at(r.endMs))
-                        put("prompts", r.prompts); put("laters", r.snoozes); put("answer", r.answer)
+                        put("prompts", r.prompts); put("laters", r.snoozes); put("not_now_hides", r.hides); put("answer", r.answer)
                         put("reason", r.reason); put("reason_words", r.reasonText); put("answered_at", at(r.answeredAtMs))
                         put("app_in_front", r.appInFront?.takeIf { it.isNotEmpty() }?.let { inventory.label(it).ifBlank { it } })
                     })
@@ -500,7 +500,7 @@ class RemoteCommands(private val context: Context) {
             manager.requests().forEach { r ->
                 add(buildJsonObject {
                     put("id", r.id); put("kind", r.kind.name); put("target", r.target); put("app", r.target.takeIf { it.isNotEmpty() }?.let { inventory.label(it) })
-                    put("asked_times", r.count); put("first_asked", r.requestedAt.atZone(zone).toString())
+                    put("asked_times", r.count); put("first_asked", r.requestedAt.atZone(zone).toString()); put("reason", r.reason)
                     r.settingsApplied(manager.config())?.let { asked ->
                         put("changes", buildJsonArray {
                             app.lockmein.core.SettingsDiff.changes(manager.config(), asked).forEach { c ->
@@ -513,7 +513,7 @@ class RemoteCommands(private val context: Context) {
         })
         put("history", buildJsonArray {
             LockState(context).requestHistory.take(30).forEach { h ->
-                add(buildJsonObject { put("kind", h.kind.name); put("target", h.target); put("resolution", h.resolution.name); put("asked_times", h.count) })
+                add(buildJsonObject { put("kind", h.kind.name); put("target", h.target); put("resolution", h.resolution.name); put("asked_times", h.count); put("reason", h.reason) })
             }
         })
     }
