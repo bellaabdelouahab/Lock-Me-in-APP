@@ -398,24 +398,49 @@ fun TaskSheets(sheet: TaskSheet?, data: DayData?, now: ZonedDateTime, onClose: (
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TimePick(slots: List<LocalTime>, label: String = "Move to", onPick: (String) -> Unit) {
-    var custom by remember { mutableStateOf("") }
-    var picked by remember { mutableStateOf(slots.firstOrNull()?.let(::hhmm) ?: "") }
-    Text("Free today. It will ring then.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        slots.forEach { s ->
-            val text = hhmm(s)
-            val on = picked == text
-            Text(text, style = MaterialTheme.typography.labelLarge,
-                color = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.clip(PillShape).background(if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh)
-                    .clickable { picked = text; custom = "" }.padding(horizontal = 16.dp, vertical = 10.dp))
+    // Always something to tap (fixed 2026-12-17: at 20:40 there were no free slots and the typed field took "58478"):
+    // in 15, 30, 60 and 120 minutes, rounded up to 5, then the day's free slots; any other time from Android's clock picker.
+    val now = remember { TaskRepo.now().toLocalTime() }
+    val quick = remember(now) {
+        listOf(15L, 30L, 60L, 120L).mapNotNull { m ->
+            val t = now.plusMinutes(m).let { it.withMinute(0).plusMinutes(((it.minute + 4) / 5 * 5).toLong()).withSecond(0).withNano(0) }
+            if (t.isAfter(now) && t.isBefore(LocalTime.of(23, 56))) t to (if (m < 60) "in $m min" else "in ${m / 60} h") else null
         }
     }
-    OutlinedTextField(custom, { v -> custom = v.filter { it.isDigit() || it == ':' }.take(5); if (Regex("""\d{1,2}:\d{2}""").matches(custom)) picked = custom.padStart(5, '0') },
-        label = { Text("Another time (HH:MM)") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-        keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number))
-    val valid = runCatching { LocalTime.parse(picked) }.isSuccess
-    PrimaryButton(if (valid) "$label $picked" else "Pick a time", enabled = valid) { onPick(picked) }
+    val choices = remember(quick, slots) {
+        (quick + slots.filter { s -> s.isAfter(now) && quick.none { it.first == s } }.map { it to null }).distinctBy { it.first }.sortedBy { it.first }
+    }
+    var picked by remember { mutableStateOf(choices.firstOrNull()?.first) }
+    var clock by remember { mutableStateOf(false) }
+    Text("It will ring then.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        choices.forEach { (t, hint) ->
+            val on = picked == t
+            Text(if (hint != null) "${hhmm(t)} · $hint" else hhmm(t), style = MaterialTheme.typography.labelLarge,
+                color = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.clip(PillShape).background(if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .clickable { picked = t }.padding(horizontal = 14.dp, vertical = 10.dp))
+        }
+        val custom = picked != null && choices.none { it.first == picked }
+        Text(if (custom) "${hhmm(picked!!)} · change" else "Another time…", style = MaterialTheme.typography.labelLarge,
+            color = if (custom) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
+            modifier = Modifier.clip(PillShape).background(if (custom) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh)
+                .clickable { clock = true }.padding(horizontal = 14.dp, vertical = 10.dp))
+    }
+    if (clock) ClockDialog(picked ?: now.plusHours(1).withMinute(0), onDismiss = { clock = false }) { picked = it; clock = false }
+    PrimaryButton(picked?.let { "$label ${hhmm(it)}" } ?: "Pick a time", enabled = picked != null) { picked?.let { onPick(hhmm(it)) } }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ClockDialog(initial: LocalTime, onDismiss: () -> Unit, onSet: (LocalTime) -> Unit) {
+    val state = androidx.compose.material3.rememberTimePickerState(initial.hour, initial.minute, is24Hour = true)
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = { TextButton(onClick = { onSet(LocalTime.of(state.hour, state.minute)) }) { Text("Set") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        text = { androidx.compose.material3.TimePicker(state = state) },
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -443,6 +468,8 @@ private fun NotNowSheet(task: DayTask, slots: List<LocalTime>, onClose: () -> Un
         PrimaryButton("Not today", enabled = ok) {
             TaskRepo.act(context, task.id, "not_now", reason = reason, words = words.ifBlank { null }); onClose()
         }
+    } else if (reason == "other" && words.isBlank()) {
+        Note("Write a few words first, then pick the time.")
     } else if (reason != null) {
         // O1: "Not now" always ends with a real time today, or "not today".
         TimePick(slots, "Not now, ring at") { time ->
