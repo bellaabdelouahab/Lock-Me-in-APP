@@ -121,6 +121,7 @@ enum class Screen {
     TODAY,     // The day's tasks (merged My Day, docs/PLAN-TASKS.md)
     ROUTINES,
     PLAN,
+    ACCESS_SWITCH, // Other apps' accessibility services off while chosen apps are open
 }
 
 val LocalNavigate = compositionLocalOf<(Screen) -> Unit> { {} }

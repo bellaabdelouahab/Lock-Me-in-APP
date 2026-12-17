@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.NightsStay
 import androidx.compose.material.icons.filled.Refresh
@@ -217,6 +218,13 @@ fun SettingsScreen(onBack: () -> Unit) {
                 title = "Look and wallpaper",
                 value = "Theme, colours, wallpaper",
                 onClick = { navigate(Screen.THEMES) },
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            SettingsItem(
+                icon = Icons.Filled.AccountBalance,
+                title = "Accessibility switch",
+                value = "Other apps' accessibility off in chosen apps",
+                onClick = { navigate(Screen.ACCESS_SWITCH) },
             )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             SettingsItem(

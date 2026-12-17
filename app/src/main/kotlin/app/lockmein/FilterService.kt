@@ -273,6 +273,7 @@ class FilterService : AccessibilityService() {
             return
         }
         TaskPrompter.onForeground(this, pkg)
+        runCatching { AccessSwitch.onForeground(this, pkg) }
         if (pkg in KnownBrowsers.ALL || pkg in (siteBrowsers ?: emptySet())) startSiteWatch(pkg) else stopSiteWatch()
         val config = ConfigStore(this).load()
         val isWatched = config != null && WatchedApps.isWatched(pkg, config.watchedNow())

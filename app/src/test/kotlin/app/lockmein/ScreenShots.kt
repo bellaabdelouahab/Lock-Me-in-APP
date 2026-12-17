@@ -67,6 +67,7 @@ class ScreenShots(private val name: String, private val extras: Map<String, Any>
                 add(arrayOf(s.lowercase(), mapOf("screen" to s, "demo" to true)))
                 add(arrayOf("${s.lowercase()}-dark", mapOf("screen" to s, "demo" to true, "dark" to true)))
             }
+            add(arrayOf("access-switch", mapOf("screen" to "ACCESS_SWITCH", "demo" to true)))
             add(arrayOf("today-morning", mapOf("screen" to "TODAY", "demo" to true, "clock" to "07:20")))
             add(arrayOf("today-evening", mapOf("screen" to "TODAY", "demo" to true, "clock" to "21:50")))
             add(arrayOf("today-evening-dark", mapOf("screen" to "TODAY", "demo" to true, "clock" to "21:50", "dark" to true)))

@@ -213,6 +213,7 @@ private fun LockApp(requested: String?) {
         Screen.REMOTE to Screen.SETTINGS,
         Screen.ABOUT to Screen.SETTINGS,
         Screen.REMOVE to Screen.SETTINGS,
+        Screen.ACCESS_SWITCH to Screen.SETTINGS,
     )
     val up = { screen = parent[screen] ?: Screen.HOME }
 
@@ -324,6 +325,7 @@ private fun LockApp(requested: String?) {
                     Screen.TODAY -> app.lockmein.ui.TodayScreen(openTask = remember { intent(context)?.let { i -> i.getStringExtra("task")?.toLongOrNull() ?: i.getLongExtra("task", 0L) }?.takeIf { it != 0L } })
                     Screen.ROUTINES -> app.lockmein.ui.RoutinesScreen()
                     Screen.PLAN -> app.lockmein.ui.PlanScreen()
+                    Screen.ACCESS_SWITCH -> app.lockmein.ui.AccessSwitchScreen(onBack = up)
                 }
               }
               if (screen in bottomTabs) {

@@ -65,6 +65,9 @@ enum class EventKind {
     /** The bank pause ended; the detail holds the app, how long, and how it ended (left the app, screen off, the cap, by hand). */
     BANK_PAUSE_ENDED,
 
+    /** Other apps' accessibility services switched off on entering a chosen app, or back on when it was left. */
+    ACCESS_SWITCH,
+
     /** A block saved for review with "Wrong block?" (spec v3.1 F3); the detail holds the day's count. */
     FILTER_SAVED,
 

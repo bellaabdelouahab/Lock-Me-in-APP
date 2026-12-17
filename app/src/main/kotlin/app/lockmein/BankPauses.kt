@@ -56,11 +56,13 @@ object BankPauses {
         state.downForBank = true
         state.lastBankPauseStart = pause.startMs
         devOptionsOff(context)
+        val othersOff = AccessSwitch.offForBank(context)
         // Logged here, once per pause: the watcher may not see the filter off at all when a pause follows another (spec B2).
         EventLog(context).add(
             EventKind.BANK_PAUSE_STARTED,
             "${DeviceInventory(context).label(pkg).ifBlank { pkg }}: screen filter paused, watched apps closed, " +
-                if (pause.auto) "back on when it leaves, the screen goes off or after 10 min" else "switch it back on by hand in Accessibility",
+                (if (pause.auto) "back on when it leaves, the screen goes off or after 10 min" else "switch it back on by hand in Accessibility") +
+                (if (othersOff.isNotEmpty()) "; accessibility off for ${othersOff.joinToString(", ")} until it ends" else ""),
         )
         return true
     }
@@ -84,6 +86,7 @@ object BankPauses {
     fun end(context: Context, pause: BankPause, reason: String) {
         LockState(context).bankPause = null
         restoreDevOptions(context)
+        AccessSwitch.restore(context)
         val took = Reports.hoursMinutes(Duration.ofMillis((System.currentTimeMillis() - pause.startMs).coerceAtLeast(0)))
         EventLog(context).add(EventKind.BANK_PAUSE_ENDED, "${DeviceInventory(context).label(pause.pkg).ifBlank { pause.pkg }}, $took, $reason")
     }

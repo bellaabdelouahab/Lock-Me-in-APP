@@ -265,6 +265,14 @@ Plan: docs/PLAN-TASKS.md. Decisions: docs/MERGE-DECISIONS.md (accepted 2026-12-1
 - Server: server/tasks.py in the relay, routes /phone/day, act, edit, add, routine, mode, scores, and MCP tools task_answers and set_day_mode. Vikunja stays the store of record behind the tasks MCP for now; the extra fields (short, place, floor, insist, kind) and the answers live in DATA_DIR/tasks.db. Switching off Vikunja waits for his yes.
 - Local first: the last day is kept on the phone (no backup) and changes wait in an outbox when offline.
 
+### 3.26 Accessibility switch (2026-12-17)
+
+Settings, Accessibility switch. Some apps (the banks among them) refuse to work while another app's accessibility service is on.
+He picks which other apps' services to track and which apps switch them off. The filter sees every app change: entering a chosen
+app switches the tracked services that are on off; leaving it for an app not chosen switches them back on. A bank pause does the
+same for the bank apps. A switch cut short (app killed, phone restarted) is undone on the watcher's next beat. The filter's own
+service is never listed. Needs the WRITE_SECURE_SETTINGS adb grant; without it nothing is switched. Logged as ACCESS_SWITCH.
+
 ## 9. What is not built
 
 - **Screen check** (always-on detection of explicit, suggestive or drawn ecchi content, black screen, go back, log, suspend after 3 flags in 10 minutes, fail closed on social apps and browsers). Designed, not built. Needs a model choice and tuning on the phone. It cannot be tested in the cloud.
