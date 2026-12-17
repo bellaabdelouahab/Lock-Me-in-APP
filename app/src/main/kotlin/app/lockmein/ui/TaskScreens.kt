@@ -126,6 +126,7 @@ fun TodayScreen(openTask: Long? = null) {
             plan.now?.let { item ->
                 NowCard(
                     item,
+                    now = now,
                     started = answered(data, item.task.id, "start"),
                     floorDone = answered(data, item.task.id, "floor_done"),
                     onOpen = { open(item.task.id) },
@@ -213,9 +214,14 @@ private fun Decisions(plan: Today.Plan, now: ZonedDateTime, onOpen: (Long) -> Un
 private fun DayLine(data: DayData, plan: Today.Plan, now: ZonedDateTime, prayers: PrayerTimes.Day?, open: (Long) -> Unit) {
     val context = LocalContext.current
     var showDone by remember { mutableStateOf(false) }
-    SectionTitle("Today")
     val doneIds = data.answersToday.filter { it.action in setOf("done", "floor_done") }.map { it.taskId }.toSet()
     val doneTasks = data.doneToday + data.tasks.filter { it.id in doneIds && data.doneToday.none { d -> d.id == it.id } }
+    // Visible progress pulls him (vault State, 2026-12-06): done out of what today holds, as a number and a bar.
+    val total = doneTasks.size + plan.line.size + plan.untimedAnchors.size
+    SectionTitle("Today", if (total > 0) "${doneTasks.size} of $total done" else null)
+    if (total > 0) Box(Modifier.fillMaxWidth().padding(horizontal = 4.dp).height(6.dp).clip(PillShape).background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
+        Box(Modifier.fillMaxWidth(doneTasks.size.toFloat() / total).height(6.dp).clip(PillShape).background(MaterialTheme.colorScheme.primary))
+    }
     if (doneTasks.isNotEmpty()) {
         Row(
             Modifier.fillMaxWidth().clip(CardShape).clickable { showDone = !showDone }.padding(horizontal = 16.dp, vertical = 10.dp),

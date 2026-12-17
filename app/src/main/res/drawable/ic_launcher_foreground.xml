@@ -1,10 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Swiss poster mark: a heavy square padlock in ink with the signal-orange dot. Drawn inside the 66dp safe zone. -->
+<!-- Locked in: a closed padlock with a check on its body (locked, and the thing done). White on the blue-violet; inside the 66dp safe zone. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <path android:strokeColor="#111111" android:strokeWidth="8" android:fillColor="#00000000"
-        android:pathData="M42,52 L42,42 A12,12 0 0 1 66,42 L66,52" />
-    <path android:fillColor="#111111" android:pathData="M32,50 L76,50 L76,82 L32,82 Z" />
-    <path android:fillColor="#FF4F00" android:pathData="M48,66 a6,6 0 1,0 12,0 a6,6 0 1,0 -12,0 Z" />
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="7" android:strokeLineCap="round" android:fillColor="#00000000"
+        android:pathData="M42,50 L42,41 A12,12 0 0 1 66,41 L66,50" />
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M38,48 L70,48 A8,8 0 0 1 78,56 L78,76 A8,8 0 0 1 70,84 L38,84 A8,8 0 0 1 30,76 L30,56 A8,8 0 0 1 38,48 Z" />
+    <path android:strokeColor="#5A67F3" android:strokeWidth="6" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:fillColor="#00000000" android:pathData="M43,66 L50,73 L65,58" />
 </vector>

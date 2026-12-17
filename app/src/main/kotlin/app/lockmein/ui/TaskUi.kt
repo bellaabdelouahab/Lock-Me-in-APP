@@ -27,6 +27,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -88,69 +89,103 @@ fun SectionTitle(text: String, count: String? = null) {
     }
 }
 
-/** The one bright surface of the app: what matters at this minute, with its answers (decision O1). */
+/**
+ * The one bright surface of the app: what to do at this minute, readable at a glance (2026-12-17 redesign).
+ * - Short name big, then the full action in words: the "what" and the "when/where" make the plan (implementation intentions).
+ * - One primary answer, Done, full width; the others smaller and equal underneath, so there is one obvious tap (fewer choices).
+ */
 @Composable
-fun NowCard(item: Today.NowItem, started: Boolean, floorDone: Boolean, onOpen: () -> Unit, onStart: () -> Unit,
+fun NowCard(item: Today.NowItem, now: ZonedDateTime, started: Boolean, floorDone: Boolean, onOpen: () -> Unit, onStart: () -> Unit,
             onFloor: () -> Unit, onDone: () -> Unit, onNotNow: () -> Unit) {
     val t = item.task
-    val fired = item.kind == Today.NowKind.FIRED
+    val fired = item.kind == Today.NowKind.FIRED || item.at?.isAfter(now) == false
+    val short = Today.shortTitle(t)
+    val detail = when {
+        t.title.contains(':') -> t.title.substringAfter(':').trim()
+        t.title.trim().startsWith(short) -> t.title.trim().removePrefix(short).trimStart(',', ';', '-', ' ', '.')
+        t.title.trim() != short -> t.title.trim()
+        else -> ""
+    }.replaceFirstChar { it.uppercase() }
     val tag = when {
         t.isAnchor -> "ANCHOR"
         fired && !started -> "STILL ON IT?"
         else -> "NOW"
+    }
+    val whenText = item.at?.let { at ->
+        val mins = java.time.Duration.between(at, now).toMinutes()
+        when {
+            mins >= 1 -> "${hhmm(at)} · ${ago(mins)} ago"
+            mins <= -1 -> "${hhmm(at)} · in ${ago(-mins)}"
+            else -> "${hhmm(at)} · now"
+        }
     }
     Column(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(28.dp))
             .background(Brush.linearGradient(listOf(Palette.NowStart, Palette.NowEnd)))
-            .semantics { contentDescription = "Now: ${Today.shortTitle(t)}" }
-            .padding(start = 22.dp, end = 22.dp, top = 18.dp, bottom = 18.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+            .clickable(onClick = onOpen)
+            .semantics { contentDescription = "Now: $short" }
+            .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (t.isAnchor) Icon(Icons.Filled.Flag, null, tint = Color.White.copy(alpha = 0.9f), modifier = Modifier.size(16.dp))
-            if (t.isAnchor) Spacer(Modifier.width(6.dp))
-            Text(tag, color = Color.White.copy(alpha = 0.88f), style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 1.4.sp),
-                modifier = Modifier.weight(1f))
-            item.at?.let {
-                Text(if (fired) "since ${hhmm(it)}" else hhmm(it), color = Color.White.copy(alpha = 0.92f),
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
+            Row(
+                Modifier.clip(PillShape).background(Color.White.copy(alpha = 0.18f)).padding(horizontal = 10.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (t.isAnchor) Icon(Icons.Filled.Flag, null, tint = Color.White, modifier = Modifier.size(14.dp))
+                if (t.isAnchor) Spacer(Modifier.width(5.dp))
+                Text(tag, color = Color.White, style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.2.sp, fontWeight = FontWeight.SemiBold))
             }
+            Spacer(Modifier.weight(1f))
+            whenText?.let { Text(it, color = Color.White.copy(alpha = 0.92f), style = MaterialTheme.typography.labelLarge) }
         }
-        Text(Today.shortTitle(t), color = Color.White, style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-            maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.clickable(onClick = onOpen))
-        val line = listOfNotNull(t.place.ifBlank { null }?.replaceFirstChar { it.uppercase() }, t.why?.takeIf { it.length <= 60 }).joinToString(" · ")
-        if (line.isNotBlank()) Text(line, color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.bodyMedium, maxLines = 1,
-            overflow = TextOverflow.Ellipsis)
-        if (t.floor.isNotBlank()) Text(if (floorDone) "Floor done" else "Floor: ${t.floor}", color = Color.White.copy(alpha = 0.85f),
-            style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Spacer(Modifier.height(6.dp))
+        Text(short, color = Color.White, style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+            maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (detail.isNotBlank()) Text(detail, color = Color.White.copy(alpha = 0.92f), style = MaterialTheme.typography.bodyLarge,
+            maxLines = 3, overflow = TextOverflow.Ellipsis)
+        val facts = listOfNotNull(
+            t.why?.ifBlank { null }?.let { "For $it" },
+            t.place.ifBlank { null }?.replaceFirstChar { it.uppercase() },
+            t.floor.ifBlank { null }?.let { if (floorDone) "Floor done" else "Floor: $it" },
+        )
+        if (facts.isNotEmpty()) Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = 0.14f))
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            facts.forEach { Text(it, color = Color.White, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+        }
+        Spacer(Modifier.height(2.dp))
+        NowButton("Done", Modifier.fillMaxWidth(), main = true, onClick = onDone)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             if (!started) NowButton(if (fired) "On it" else "Start", Modifier.weight(1f), onClick = onStart)
             if (t.floor.isNotBlank() && !floorDone) NowButton("Floor done", Modifier.weight(1f), onClick = onFloor)
-            NowButton("Done", Modifier.weight(1.2f), main = true, onClick = onDone)
+            NowButton("Not now", Modifier.weight(1f), onClick = onNotNow)
         }
-        Text("Not now", color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.labelLarge,
-            modifier = Modifier.align(Alignment.End).clip(PillShape).clickable(onClick = onNotNow).padding(horizontal = 10.dp, vertical = 6.dp))
     }
 }
+
+private fun ago(mins: Long): String = if (mins < 60) "$mins min" else "${mins / 60} h${if (mins % 60 >= 5) " ${mins % 60}" else ""}"
 
 @Composable
 private fun NowButton(label: String, modifier: Modifier, main: Boolean = false, onClick: () -> Unit) {
     Row(
         modifier
-            .heightIn(min = 48.dp)
+            .heightIn(min = if (main) 54.dp else 44.dp)
             .clip(PillShape)
-            .background(if (main) Color.White else Color.White.copy(alpha = 0.2f))
+            .background(if (main) Color.White else Color.White.copy(alpha = 0.18f))
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 12.dp),
+            .padding(horizontal = 6.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (main) Icon(Icons.Filled.Check, null, tint = Palette.NowStart, modifier = Modifier.size(18.dp))
-        if (main) Spacer(Modifier.width(6.dp))
-        Text(label, color = if (main) Palette.NowStart else Color.White, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+        if (main) Icon(Icons.Filled.Check, null, tint = Palette.NowStart, modifier = Modifier.size(20.dp))
+        if (main) Spacer(Modifier.width(8.dp))
+        Text(label, color = if (main) Palette.NowStart else Color.White,
+            style = if (main) MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold) else MaterialTheme.typography.labelLarge,
+            maxLines = 1, softWrap = false)
     }
 }
 
@@ -194,31 +229,30 @@ fun ContextLine(at: LocalTime, label: String) {
     }
 }
 
-/** An item left from an earlier day: Done (the one pill), New time, Drop (decision on the 28 Nov design: one pill per card). */
+/** An item left from an earlier day, one compact row: the round check is the one tap; New time and Drop sit behind the menu. */
 @Composable
 fun DecisionCard(t: DayTask, was: String, onOpen: () -> Unit, onDone: () -> Unit, onNewTime: () -> Unit, onDrop: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
+    var menu by remember { mutableStateOf(false) }
     Row(
-        Modifier.fillMaxWidth().clip(CardShape).background(scheme.surfaceContainer),
+        Modifier.fillMaxWidth().clip(CardShape).background(scheme.surfaceContainer).clickable(onClick = onOpen)
+            .padding(start = 8.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.width(4.dp).heightIn(min = 96.dp).background(Palette.Closed.copy(alpha = 0.8f)))
-        Column(Modifier.weight(1f).padding(start = 14.dp, end = 10.dp, top = 12.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable(onClick = onOpen)) {
-                Text(t.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f))
-                Text(was, style = MaterialTheme.typography.bodySmall, color = Palette.Closed, modifier = Modifier.padding(start = 8.dp))
+        IconButton(onClick = onDone, modifier = Modifier.semantics { contentDescription = "Done: ${t.title}" }) {
+            Box(Modifier.size(26.dp).clip(CircleShape).border(2.dp, scheme.primary, CircleShape), contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.Check, null, tint = scheme.primary.copy(alpha = 0.35f), modifier = Modifier.size(16.dp))
             }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(
-                    Modifier.clip(PillShape).background(scheme.primaryContainer).clickable(onClick = onDone).padding(horizontal = 18.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.Filled.Check, null, tint = scheme.onPrimaryContainer, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Done", style = MaterialTheme.typography.labelLarge, color = scheme.onPrimaryContainer)
-                }
-                TextButton(onClick = onNewTime) { Text("New time") }
-                TextButton(onClick = onDrop) { Text("Drop", color = scheme.onSurfaceVariant) }
+        }
+        Column(Modifier.weight(1f).padding(start = 4.dp)) {
+            Text(t.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(was, style = MaterialTheme.typography.bodySmall, color = Palette.Closed)
+        }
+        Box {
+            IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More for ${t.title}", tint = scheme.onSurfaceVariant) }
+            androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                androidx.compose.material3.DropdownMenuItem(text = { Text("New time") }, onClick = { menu = false; onNewTime() })
+                androidx.compose.material3.DropdownMenuItem(text = { Text("Drop") }, onClick = { menu = false; onDrop() })
             }
         }
     }
