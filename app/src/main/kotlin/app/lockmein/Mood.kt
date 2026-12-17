@@ -162,6 +162,7 @@ fun MoodPicker(picked: androidx.compose.runtime.MutableState<Int?>, onSave: (sco
                 value = note.value,
                 onValueChange = { note.value = it.take(MoodEntry.NOTE_MAX) },
                 label = { Text("What is behind the $score? (optional)") },
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences),
                 minLines = 2,
                 modifier = Modifier.fillMaxWidth(),
             )

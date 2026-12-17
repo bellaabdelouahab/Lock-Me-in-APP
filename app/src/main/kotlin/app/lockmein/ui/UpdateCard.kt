@@ -58,15 +58,20 @@ fun UpdateCard(onlyIfNewer: Boolean = false) {
     InfoCard(accent = if (newer) MaterialTheme.colorScheme.primary else null) {
         if (onlyIfNewer) GlowCircle(Icons.Filled.SystemUpdate, MaterialTheme.colorScheme.primary, 40.dp)
         Text(if (newer) "Version ${latest!!.name} is ready" else "Version ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleMedium)
-        Note(
-            when {
+        // A release's notes are a whole commit line: three lines, with the rest one tap away (2026-12-17).
+        var allNotes by remember { mutableStateOf(false) }
+        val noteText = when {
                 !checked -> "Checking GitHub for a newer version..."
                 latest == null -> "No release found on GitHub (none published yet, or you are offline). This is version ${BuildConfig.VERSION_NAME} (${Updater.kind} build)."
                 newer -> latest!!.notes.ifBlank { "A newer build of the ${Updater.kind} kind." } + "  You have ${BuildConfig.VERSION_NAME}." +
                     (latest!!.patch?.let { "  Small update: ${(it.size + 1023) / 1024} KB to download." } ?: "")
                 else -> "This is the newest version (${Updater.kind} build)."
-            },
-        )
+            }
+        Text(noteText, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = if (allNotes) Int.MAX_VALUE else 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        if (newer && noteText.length > 160) androidx.compose.material3.TextButton(onClick = { allNotes = !allNotes }) {
+            Text(if (allNotes) "Show less" else "What's new")
+        }
         progress?.let { LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth(), color = Palette.Bar, trackColor = Palette.Line) }
         if (newer) MenuButton(progress?.let { if (waiting) "Installing..." else "Downloading ${(it * 100).toInt()}%" } ?: "Update now", enabled = progress == null) {
             progress = 0f

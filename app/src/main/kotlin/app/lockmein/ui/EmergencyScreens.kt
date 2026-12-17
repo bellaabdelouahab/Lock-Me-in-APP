@@ -76,7 +76,8 @@ fun CodeField(code: String, onChange: (String) -> Unit) = OutlinedTextField(
     label = { Text("6-digit friend's code") },
     singleLine = true,
     shape = FieldShape,
-    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+    supportingText = { Text("${code.length} of 6 digits") },
     modifier = Modifier.fillMaxWidth(),
 )
 

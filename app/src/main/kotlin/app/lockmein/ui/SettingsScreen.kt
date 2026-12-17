@@ -330,9 +330,10 @@ fun SettingsScreen(onBack: () -> Unit) {
                         OutlinedTextField(
                             value = hostText,
                             onValueChange = { hostText = it },
-                            label = { Text("DNS Host") },
+                            label = { Text("DNS host") },
                             placeholder = { Text("abc123.dns.nextdns.io") },
                             singleLine = true,
+                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri, autoCorrectEnabled = false),
                             shape = FieldShape,
                             modifier = Modifier.fillMaxWidth(),
                         )
@@ -441,15 +442,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                 title = { Text("Night starts", style = MaterialTheme.typography.titleMedium) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = timeText,
-                            onValueChange = { timeText = it },
-                            label = { Text("Time (HH:mm)") },
-                            placeholder = { Text("22:00") },
-                            singleLine = true,
-                            shape = FieldShape,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                        TimeField("Night starts", timeText) { timeText = it }
                         Text("From this time until fajr, night apps are closed.", style = MaterialTheme.typography.bodySmall)
                     }
                 },
@@ -503,29 +496,16 @@ fun SettingsScreen(onBack: () -> Unit) {
                             }
                         }
                         Text(days.getOrNull(dayNum - 1) ?: "", style = MaterialTheme.typography.bodyMedium)
-                        OutlinedTextField(
-                            value = startText,
-                            onValueChange = { startText = it },
-                            label = { Text("Window opens (HH:mm)") },
-                            singleLine = true,
-                            shape = FieldShape,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        OutlinedTextField(
-                            value = endText,
-                            onValueChange = { endText = it },
-                            label = { Text("Window closes (HH:mm)") },
-                            singleLine = true,
-                            shape = FieldShape,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                        TimeField("Window opens", startText) { startText = it }
+                        val endOk = runCatching { java.time.LocalTime.parse(endText).isAfter(java.time.LocalTime.parse(startText)) }.getOrDefault(false)
+                        TimeField("Window closes", endText, if (endOk) null else "Must be after it opens") { endText = it }
                     }
                 },
                 confirmButton = {
                     TextButton(onClick = {
                         activeDialog = SettingsDialog.NONE
                         save(current.copy(windowDay = dayNum, windowStart = startText.trim(), windowEnd = endText.trim()))
-                    }) { Text("Save") }
+                    }, enabled = runCatching { java.time.LocalTime.parse(endText).isAfter(java.time.LocalTime.parse(startText)) }.getOrDefault(false)) { Text("Save") }
                 },
                 dismissButton = {
                     TextButton(onClick = { activeDialog = SettingsDialog.NONE }) { Text("Cancel") }

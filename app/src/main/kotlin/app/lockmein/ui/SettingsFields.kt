@@ -26,6 +26,7 @@ import java.time.LocalTime
 /** A text field that keeps what was typed, and passes a value on only when it parses; [hint] says what is expected. */
 @Composable
 private fun <T> ValidatedField(label: String, initial: String, hint: String, parse: (String) -> T?, onValid: (T) -> Unit) {
+    // Numbers here: the number pad with a minus and a point, and Done closes it.
     var text by remember(initial) { mutableStateOf(initial) }
     val parsed = parse(text)
     OutlinedTextField(
@@ -38,6 +39,8 @@ private fun <T> ValidatedField(label: String, initial: String, hint: String, par
         supportingText = { Text(if (parsed == null) "Not valid: $hint" else hint) },
         isError = parsed == null,
         singleLine = true,
+        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+            keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal, imeAction = androidx.compose.ui.text.input.ImeAction.Done),
         shape = FieldShape,
         modifier = Modifier.fillMaxWidth(),
     )
@@ -58,6 +61,8 @@ fun DnsFields(config: LockConfig, onChange: (LockConfig) -> Unit) {
                 DnsHost.normalise(it)?.let { host -> onChange(config.copy(dnsHost = host)) }
             },
             label = { Text("Private DNS host") },
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri,
+                autoCorrectEnabled = false, imeAction = androidx.compose.ui.text.input.ImeAction.Done),
             supportingText = { Text(if (typed.isBlank()) "Like abc123.dns.nextdns.io, or just the 6-character NextDNS id." else DnsHost.problem(DnsHost.normalise(typed) ?: typed) ?: "Will use ${DnsHost.normalise(typed)}") },
             isError = typed.isNotBlank() && DnsHost.normalise(typed) == null, // nothing typed yet is not a mistake
             singleLine = true,
@@ -71,7 +76,7 @@ fun DnsFields(config: LockConfig, onChange: (LockConfig) -> Unit) {
 @Composable
 fun RhythmFields(config: LockConfig, onChange: (LockConfig) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        ValidatedField("Night starts (everything but the night list stops)", config.nightStart, "a time like 22:00", ::time) { onChange(config.copy(nightStart = it.toString())) }
+        TimeField("Night starts (everything but the night list stops)", config.nightStart) { onChange(config.copy(nightStart = it)) }
         Note("The weekly open window: the only hour when a change you asked for a week ago can be carried out. Anything that opens the phone up waits 7 days first.")
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             DAYS.chunked(4).forEach { row ->
@@ -84,8 +89,8 @@ fun RhythmFields(config: LockConfig, onChange: (LockConfig) -> Unit) {
                 }
             }
         }
-        ValidatedField("Window opens", config.windowStart, "a time like 09:00", ::time) { onChange(config.copy(windowStart = it.toString())) }
-        ValidatedField("Window closes", config.windowEnd, "a time like 10:00, after it opens", ::time) { onChange(config.copy(windowEnd = it.toString())) }
+        TimeField("Window opens", config.windowStart) { onChange(config.copy(windowStart = it)) }
+        TimeField("Window closes", config.windowEnd, if (time(config.windowEnd)?.isAfter(time(config.windowStart) ?: java.time.LocalTime.MIN) == false) "Must be after it opens" else null) { onChange(config.copy(windowEnd = it)) }
     }
 }
 

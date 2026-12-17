@@ -180,12 +180,21 @@ private fun LockApp(requested: String?) {
     }
 
     var screen by rememberSaveable { mutableStateOf(first) }
+    val pages = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     // Asked to start with the side bar open (the screenshots do): it starts open, without the slide.
     val shouldOpenDrawer = remember { intent(context)?.getBooleanExtra("openDrawer", false) == true }
     val drawerState = rememberDrawerState(initialValue = if (shouldOpenDrawer) DrawerValue.Open else DrawerValue.Closed)
 
-    val home = { screen = Screen.HOME }
+    // Where Back goes: the pages he came through, most recent last (names, so it survives a rotation). The side bar and the
+    // bottom tabs start a fresh trail; a link inside a page adds to it (2026-12-17: Back from Friend's code opened from the
+    // Phone page went to Requests, not back to the Phone page).
+    var trail by rememberSaveable { mutableStateOf(listOf<String>()) }
+    val home = { trail = emptyList(); screen = Screen.HOME }
+    val go: (Screen) -> Unit = { dest -> if (dest != screen) { trail = (trail + screen.name).takeLast(20); screen = dest } }
     val selectScreen: (Screen) -> Unit = { dest ->
+        trail = emptyList()
+        // Opened from the side bar: from the top. Back (and the bottom tabs) keep where he was.
+        if (dest != screen) pages.removeState(dest.name)
         screen = dest
         scope.launch { drawerState.close() }
     }
@@ -217,7 +226,11 @@ private fun LockApp(requested: String?) {
         Screen.REMOVE to Screen.SETTINGS,
         Screen.ACCESS_SWITCH to Screen.SETTINGS,
     )
-    val up = { screen = parent[screen] ?: Screen.HOME }
+    val back = {
+        val last = trail.lastOrNull()?.let { runCatching { Screen.valueOf(it) }.getOrNull() }
+        if (last != null) { trail = trail.dropLast(1); screen = last } else { screen = parent[screen] ?: Screen.HOME }
+    }
+    val up = back
 
     @Composable
     fun DrawerHeader() {
@@ -305,29 +318,33 @@ private fun LockApp(requested: String?) {
                 onSelect = { screen = reportTabs[it] },
             ) else null),
         ) {
-            Navigation(navigate = { screen = it }) {
+            Navigation(navigate = go) {
               Column(Modifier.fillMaxSize()) {
               Box(Modifier.weight(1f).then(if (screen in bottomTabs) Modifier.consumeWindowInsets(WindowInsets.navigationBars) else Modifier)) {
+                // Each page keeps its own saved state (scroll position, typed text, open sections) while another page is in
+                // front, so going back lands where he was, not at the top (2026-12-17).
+                pages.SaveableStateProvider(screen.name) {
                 when (screen) {
                     Screen.HOME -> HomeScreen()
                     Screen.SETUP -> SetupScreen(onExit = home)
-                    Screen.LISTS -> ListsScreen(onBack = home)
+                    Screen.LISTS -> ListsScreen(onBack = back)
                     Screen.BROWSERS -> BrowsersScreen(onBack = up)
-                    Screen.WINDOW -> WindowScreen(onBack = home)
+                    Screen.WINDOW -> WindowScreen(onBack = back)
                     Screen.EMERGENCY -> EmergencyScreen(onBack = up)
-                    Screen.REPORT -> ReportScreen(onBack = home)
-                    Screen.SETTINGS -> SettingsScreen(onBack = home)
+                    Screen.REPORT -> ReportScreen(onBack = back)
+                    Screen.SETTINGS -> SettingsScreen(onBack = back)
                     Screen.REMOVE -> RemoveScreen(onBack = up, onRemoved = home)
-                    Screen.HEALTH -> HealthScreen(onBack = home)
+                    Screen.HEALTH -> HealthScreen(onBack = back)
                     Screen.ABOUT -> AboutScreen(onBack = up)
-                    Screen.PHONE_USE -> app.lockmein.ui.PhoneUseScreen(onBack = home)
-                    Screen.FILTER -> app.lockmein.ui.FilterScreen(onBack = home)
+                    Screen.PHONE_USE -> app.lockmein.ui.PhoneUseScreen(onBack = back)
+                    Screen.FILTER -> app.lockmein.ui.FilterScreen(onBack = back)
                     Screen.THEMES -> app.lockmein.ui.ThemesScreen(onBack = up)
                     Screen.REMOTE -> app.lockmein.ui.RemoteScreen(onBack = up)
                     Screen.TODAY -> app.lockmein.ui.TodayScreen(openTask = remember { intent(context)?.let { i -> i.getStringExtra("task")?.toLongOrNull() ?: i.getLongExtra("task", 0L) }?.takeIf { it != 0L } })
                     Screen.ROUTINES -> app.lockmein.ui.RoutinesScreen()
                     Screen.PLAN -> app.lockmein.ui.PlanScreen()
                     Screen.ACCESS_SWITCH -> app.lockmein.ui.AccessSwitchScreen(onBack = up)
+                }
                 }
               }
               if (screen in bottomTabs) {
@@ -340,7 +357,7 @@ private fun LockApp(requested: String?) {
                     ).forEach { (dest, label, icon) ->
                         NavigationBarItem(
                             selected = screen == dest,
-                            onClick = { screen = dest },
+                            onClick = { trail = emptyList(); screen = dest },
                             icon = { Icon(icon, contentDescription = null) },
                             label = { Text(label) },
                             colors = NavigationBarItemDefaults.colors(indicatorColor = MaterialTheme.colorScheme.primaryContainer,

@@ -54,7 +54,7 @@ class TaskReasonActivity : ComponentActivity() {
                         Text(title, style = MaterialTheme.typography.bodyMedium)
                         OutlinedTextField(
                             value = text.value, onValueChange = { text.value = it.take(500) },
-                            modifier = Modifier.fillMaxWidth(), minLines = 3, label = { Text("Reason") },
+                            modifier = Modifier.fillMaxWidth(), minLines = 3, label = { Text("Reason") }, keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences),
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             OutlinedButton(onClick = {

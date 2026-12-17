@@ -1,5 +1,7 @@
 package app.lockmein.ui
 
+import kotlinx.coroutines.flow.first
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -217,7 +219,7 @@ fun Page(
                 // The keyboard pushes the page up instead of covering the field being typed in (edge to edge, adjustResize alone does not).
                 .consumeWindowInsets(padding)
                 .imePadding()
-                .then(if (scroll) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+                .then(if (scroll) Modifier.verticalScroll(rememberPageScroll()) else Modifier)
                 .padding(horizontal = 16.dp, vertical = 8.dp)
                 .padding(bottom = if (scroll) 32.dp else 0.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -787,7 +789,8 @@ fun MultiAppPicker(
         val extraTop = (outsideTop - insideTop).coerceAtLeast(0.dp)
         val extraBottom = (outsideBottom - insideBottom).coerceAtLeast(0.dp)
         Surface(
-            modifier = Modifier.fillMaxSize(),
+            // The keyboard pushes the list and the Add button up instead of covering them.
+            modifier = Modifier.fillMaxSize().imePadding(),
             color = MaterialTheme.colorScheme.background,
         ) {
             Scaffold(
@@ -910,7 +913,7 @@ fun WhyField(saved: String?, label: String, onSave: (String) -> Unit) {
     var text by androidx.compose.runtime.saveable.rememberSaveable(saved) { mutableStateOf(saved.orEmpty()) }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         androidx.compose.material3.OutlinedTextField(text, { text = it.take(300) }, label = { Text(label) },
-            modifier = Modifier.weight(1f), maxLines = 3)
+            modifier = Modifier.weight(1f), maxLines = 3, keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences))
         androidx.compose.material3.TextButton(onClick = { onSave(text) }, enabled = text.trim() != saved.orEmpty()) { Text("Save") }
     }
 }
@@ -941,4 +944,66 @@ fun UpdateAction() {
         }
         Text(" " + release.name, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
     }
+}
+
+
+/** Android's clock (24 h), for every time the app asks for: nothing to type, so no "58478" (2026-12-17). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ClockDialog(initial: java.time.LocalTime, onDismiss: () -> Unit, title: String? = null, onSet: (java.time.LocalTime) -> Unit) {
+    val state = androidx.compose.material3.rememberTimePickerState(initial.hour, initial.minute, is24Hour = true)
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = title?.let { { Text(it, style = MaterialTheme.typography.titleMedium) } },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = { onSet(java.time.LocalTime.of(state.hour, state.minute)) }) { Text("Set") } },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Cancel") } },
+        text = { androidx.compose.material3.TimePicker(state = state) },
+    )
+}
+
+/** A time setting shown like a field; tapping it opens [ClockDialog]. [value] is "HH:mm". */
+@Composable
+fun TimeField(label: String, value: String, hint: String? = null, onPick: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val time = runCatching { java.time.LocalTime.parse(value.trim()) }.getOrNull()
+    Column(
+        Modifier.fillMaxWidth().clip(FieldShape).border(1.dp, MaterialTheme.colorScheme.outline, FieldShape)
+            .clickable(onClickLabel = "Change $label") { open = true }.padding(horizontal = 16.dp, vertical = 10.dp),
+    ) {
+        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(time?.toString() ?: "Pick a time", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            Icon(Icons.Filled.Schedule, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+        }
+        if (hint != null) Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    if (open) ClockDialog(time ?: java.time.LocalTime.of(22, 0), { open = false }, title = label) { t ->
+        open = false; onPick("%02d:%02d".format(t.hour, t.minute))
+    }
+}
+
+
+/**
+ * A page's scroll that comes back to where it was after Back, even when part of the page loads a moment later (a plain saved
+ * scroll is cut to the short first draw and lands at the top). Saved with the page's state (MainActivity keeps it per page).
+ */
+@Composable
+fun rememberPageScroll(): androidx.compose.foundation.ScrollState {
+    val saved = androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
+    val target = remember { saved.intValue }
+    val state = remember { androidx.compose.foundation.ScrollState(0) }
+    var restored by remember { mutableStateOf(target == 0) }
+    androidx.compose.runtime.LaunchedEffect(state) {
+        if (!restored) {
+            // Wait (at most 3 s) for the page to be tall enough, then go back to the spot; a finger on the page cancels it.
+            kotlinx.coroutines.withTimeoutOrNull(3_000) {
+                androidx.compose.runtime.snapshotFlow { state.maxValue to state.isScrollInProgress }
+                    .first { (max, touched) -> touched || max >= target }
+            }
+            if (!state.isScrollInProgress) state.scrollTo(target.coerceAtMost(state.maxValue))
+            restored = true
+        }
+        androidx.compose.runtime.snapshotFlow { state.value }.collect { if (restored) saved.intValue = it }
+    }
+    return state
 }

@@ -1,5 +1,8 @@
 package app.lockmein.ui
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -321,7 +324,7 @@ fun QuickAdd(placeholder: String, onAdd: (String) -> Unit) {
             singleLine = true,
             textStyle = MaterialTheme.typography.bodyLarge.copy(color = scheme.onSurface),
             cursorBrush = androidx.compose.ui.graphics.SolidColor(scheme.primary),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done, capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences),
             keyboardActions = KeyboardActions(onDone = { if (text.isNotBlank()) { onAdd(text.trim()); text = "" } }),
             modifier = Modifier.weight(1f).semantics { contentDescription = placeholder },
             decorationBox = { inner ->
@@ -374,7 +377,9 @@ fun TaskSheets(sheet: TaskSheet?, data: DayData?, now: ZonedDateTime, onClose: (
     val plan = remember(data, now) { Today.plan(data, now) }
     val slots = remember(plan, now) { Today.freeSlots(plan.line.map { it.second }, now) }
     ModalBottomSheet(onDismissRequest = onClose, sheetState = state, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
-        Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // Scrolls, and rises above the keyboard: the field being typed in and the Save under it stay in sight (2026-12-17).
+        Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
             when (sheet) {
                 is TaskSheet.Details -> DetailsSheet(task!!, data, now, onClose, open)
                 is TaskSheet.NewTime -> {
@@ -387,7 +392,7 @@ fun TaskSheets(sheet: TaskSheet?, data: DayData?, now: ZonedDateTime, onClose: (
                     var why by remember { mutableStateOf("") }
                     Text("Drop it", style = MaterialTheme.typography.titleLarge)
                     Text(Today.shortTitle(task!!), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    OutlinedTextField(why, { why = it.take(200) }, label = { Text("Why drop it? One line") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(why, { why = it.take(200) }, label = { Text("Why drop it? One line") }, singleLine = true, modifier = Modifier.fillMaxWidth(), keyboardOptions = sentences)
                     Note(if (task.isDaily) "A daily item is skipped for today only." else "It is marked done with this note. Nothing is deleted.")
                     PrimaryButton("Drop it", enabled = why.isNotBlank()) { TaskRepo.act(context, task.id, "drop", words = why.trim()); onClose() }
                 }
@@ -433,18 +438,6 @@ private fun TimePick(slots: List<LocalTime>, label: String = "Move to", onPick: 
     PrimaryButton(picked?.let { "$label ${hhmm(it)}" } ?: "Pick a time", enabled = picked != null) { picked?.let { onPick(hhmm(it)) } }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun ClockDialog(initial: LocalTime, onDismiss: () -> Unit, onSet: (LocalTime) -> Unit) {
-    val state = androidx.compose.material3.rememberTimePickerState(initial.hour, initial.minute, is24Hour = true)
-    androidx.compose.material3.AlertDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = { TextButton(onClick = { onSet(LocalTime.of(state.hour, state.minute)) }) { Text("Set") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-        text = { androidx.compose.material3.TimePicker(state = state) },
-    )
-}
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun NotNowSheet(task: DayTask, slots: List<LocalTime>, onClose: () -> Unit, open: (TaskSheet) -> Unit) {
@@ -467,7 +460,7 @@ private fun NotNowSheet(task: DayTask, slots: List<LocalTime>, onClose: () -> Un
         }
     }
     if (reason != null) OutlinedTextField(words, { words = it.take(300) },
-        label = { Text(if (reason == "other") "In your words" else "In your words (optional)") }, modifier = Modifier.fillMaxWidth())
+        label = { Text(if (reason == "other") "In your words" else "In your words (optional)") }, modifier = Modifier.fillMaxWidth(), keyboardOptions = sentences)
     val ok = reason != "other" || words.isNotBlank()
     if (!ok) { Note("Write a few words for Other."); return }
     Text("When then?", style = MaterialTheme.typography.titleSmall)
@@ -489,7 +482,7 @@ private fun AddSheet(sheet: TaskSheet.Add, pick: DayTask?, slots: List<LocalTime
     var title by remember { mutableStateOf(pick?.title ?: sheet.title) }
     var place by remember { mutableStateOf(pick?.place ?: "") }
     Text(if (pick != null) "Add to my day" else if (sheet.inbox) "Add a task" else "Add to my day", style = MaterialTheme.typography.titleLarge)
-    if (pick == null) OutlinedTextField(title, { title = it.take(250) }, label = { Text("What") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+    if (pick == null) OutlinedTextField(title, { title = it.take(250) }, label = { Text("What") }, singleLine = true, modifier = Modifier.fillMaxWidth(), keyboardOptions = sentences)
     else Text(pick.title, style = MaterialTheme.typography.bodyLarge)
     if (pick == null) PlaceChips(place) { place = it }
     if (sheet.inbox) {
@@ -521,7 +514,8 @@ fun PlaceChips(place: String, onPick: (String) -> Unit) {
 private fun DetailsSheet(task: DayTask, data: DayData, now: ZonedDateTime, onClose: () -> Unit, open: (TaskSheet) -> Unit) {
     val context = LocalContext.current
     var title by remember(task.id) { mutableStateOf(task.title) }
-    var notes by remember(task.id) { mutableStateOf(task.notes.replace(Regex("<[^>]+>"), "\n").replace(Regex("\n{3,}"), "\n\n").trim()) }
+    val notesShown = remember(task.id, task.notes) { task.notes.replace(Regex("<[^>]+>"), "\n").replace(Regex("\n{3,}"), "\n\n").trim() }
+    var notes by remember(task.id) { mutableStateOf(notesShown) }
     var floor by remember(task.id) { mutableStateOf(task.floor) }
     var place by remember(task.id) { mutableStateOf(task.place) }
     var insist by remember(task.id) { mutableStateOf(task.insist) }
@@ -529,7 +523,7 @@ private fun DetailsSheet(task: DayTask, data: DayData, now: ZonedDateTime, onClo
     val due = Today.due(task, zone)
     val kind = when { task.isAnchor -> "Anchor"; task.isDaily -> "Daily item"; task.isObjective -> "Objective"; task.isMilestone -> "Milestone"; else -> "Task" }
     Text(kind.uppercase(), style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.2.sp), color = MaterialTheme.colorScheme.primary)
-    OutlinedTextField(title, { title = it.take(250) }, label = { Text("Title") }, modifier = Modifier.fillMaxWidth())
+    OutlinedTextField(title, { title = it.take(250) }, label = { Text("Title") }, modifier = Modifier.fillMaxWidth(), keyboardOptions = sentences)
     Text(
         due?.let { if (Today.hasTime(it)) "${it.toLocalDate()} at ${hhmm(it)}" else "${it.toLocalDate()}, no time" } ?: "No date",
         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -541,7 +535,7 @@ private fun DetailsSheet(task: DayTask, data: DayData, now: ZonedDateTime, onClo
         }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     PlaceChips(place) { place = it }
-    OutlinedTextField(floor, { floor = it.take(120) }, label = { Text("Floor (the 10-minute version)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+    OutlinedTextField(floor, { floor = it.take(120) }, label = { Text("Floor (the 10-minute version)") }, singleLine = true, modifier = Modifier.fillMaxWidth(), keyboardOptions = sentences)
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text("Full-screen prompt", style = MaterialTheme.typography.bodyLarge)
@@ -550,14 +544,16 @@ private fun DetailsSheet(task: DayTask, data: DayData, now: ZonedDateTime, onClo
         // The anchor and bedtime always ask (the prompt's own rule): the switch shows it and cannot turn it off.
         Switch(insist || task.isAnchor || task.bedtime, { insist = it }, enabled = !task.isAnchor && !task.bedtime)
     }
-    OutlinedTextField(notes, { notes = it.take(4000) }, label = { Text("Notes") }, minLines = 2, maxLines = 6, modifier = Modifier.fillMaxWidth())
-    val changed = title != task.title || floor != task.floor || place != task.place || insist != task.insist
+    OutlinedTextField(notes, { notes = it.take(4000) }, label = { Text("Notes") }, minLines = 2, maxLines = 6, modifier = Modifier.fillMaxWidth(), keyboardOptions = sentences)
+    // Notes were editable but never sent before 2026-12-17: now they are saved like the rest.
+    val changed = title != task.title || floor != task.floor || place != task.place || insist != task.insist || notes.trim() != notesShown
     if (changed) PrimaryButton("Save") {
         TaskRepo.edit(context, task.id, buildMap {
             if (title != task.title && title.isNotBlank()) put("title", title.trim())
             if (floor != task.floor) put("floor", floor.trim())
             if (place != task.place) put("place", place)
             if (insist != task.insist) put("insist", insist)
+            if (notes.trim() != notesShown) put("notes", notes.trim())
         })
         onClose()
     }
@@ -586,3 +582,6 @@ fun ArrowLink(text: String, onClick: () -> Unit) {
 
 @OptIn(ExperimentalFoundationApi::class)
 fun Modifier.longPress(onLong: () -> Unit): Modifier = this.combinedClickable(onClick = {}, onLongClick = onLong)
+
+/** Task words start with a capital, like a sentence. */
+private val sentences = KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences)

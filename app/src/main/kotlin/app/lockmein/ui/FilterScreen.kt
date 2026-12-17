@@ -1,5 +1,6 @@
 package app.lockmein.ui
 
+import androidx.compose.runtime.saveable.rememberSaveable
 import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
@@ -119,11 +120,27 @@ fun FilterScreen(onBack: () -> Unit) {
         }
         OutcomeText(outcome)
 
+        // 2026-12-17: his why for each "Wrong?" claim, any time (no screen shown here), read by the review and the MCP. Near the
+        // top: the one thing on this page he may want to do.
+        val claims = waiting.filter { now.toEpochMilli() - it.atMillis < 3 * 24 * 3600_000L }.sortedByDescending { it.atMillis }.take(10)
+        if (claims.isNotEmpty()) {
+            Heading("Your \"Wrong?\" claims")
+            for (r in claims) InfoCard {
+                Text("${inventory.label(r.pkg)} · ${dayHm.format(r.at)}", style = MaterialTheme.typography.titleSmall)
+                WhyField(r.reason, "Why was it wrong? (optional)") { text -> scope.background({ store.setClaimReason(r.id, text) }) { version++ } }
+            }
+        }
+
         if (config != null) {
             Heading("Strictness per app")
             InfoCard {
                 Note("Stricter takes effect at once. Looser waits for the change gate (Sunday review or friend's code).")
-                val apps = config.watchedApps.sortedBy { inventory.label(it).lowercase() }
+                // The apps set away from Default first; the rest folded behind one line (the list ran to a screen and more).
+                var showAll by rememberSaveable { mutableStateOf(false) }
+                val all = config.watchedApps.sortedWith(compareBy({ (config.filterAppOffsets[it] ?: 0f) == 0f }, { inventory.label(it).lowercase() }))
+                val changedCount = all.count { (config.filterAppOffsets[it] ?: 0f) != 0f }
+                val apps = if (showAll) all else all.take(changedCount)
+                if (changedCount == 0 && !showAll) Note("All ${all.size} watched apps are on Default.")
                 apps.forEachIndexed { i, pkg ->
                     val current = config.filterAppOffsets[pkg] ?: 0f
                     Column(Modifier.padding(vertical = 6.dp)) {
@@ -143,6 +160,9 @@ fun FilterScreen(onBack: () -> Unit) {
                         }
                     }
                     if (i < apps.size - 1) RowDivider()
+                }
+                if (all.size > changedCount) androidx.compose.material3.TextButton(onClick = { showAll = !showAll }) {
+                    Text(if (showAll) "Show only the changed ones" else "Change an app (${all.size - changedCount} on Default)")
                 }
             }
 
@@ -170,16 +190,6 @@ fun FilterScreen(onBack: () -> Unit) {
                     scope.background({ manager.saveSettings(config.copy(filterJudge = null)) }) { outcome = it; version++ }
                 })
                 Note("Trained on the server from your blocks and offered here on its own when it passes; a file from the laptop works too. Installing one waits for the change gate; taking it off is instant.")
-            }
-        }
-
-        // 2026-12-17: his why for each "Wrong?" claim, any time (no screen shown here), read by the review and the MCP.
-        val claims = waiting.filter { now.toEpochMilli() - it.atMillis < 3 * 24 * 3600_000L }.sortedByDescending { it.atMillis }.take(10)
-        if (claims.isNotEmpty()) {
-            Heading("Your \"Wrong?\" claims")
-            for (r in claims) InfoCard {
-                Text("${inventory.label(r.pkg)} · ${dayHm.format(r.at)}", style = MaterialTheme.typography.titleSmall)
-                WhyField(r.reason, "Why was it wrong? (optional)") { text -> scope.background({ store.setClaimReason(r.id, text) }) { version++ } }
             }
         }
 

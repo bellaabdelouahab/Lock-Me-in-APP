@@ -48,8 +48,10 @@ fun RemoteScreen(onBack: () -> Unit) {
         OutcomeText(outcome)
         if (!paired) {
             OutlinedTextField(url, { url = it }, label = { Text("Server, e.g. lockmein.example.com") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
-            OutlinedTextField(code, { code = it }, label = { Text("Pair code") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false, imeAction = androidx.compose.ui.text.input.ImeAction.Next))
+            OutlinedTextField(code, { code = it.trim() }, label = { Text("Pair code") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                supportingText = { Text("At least 8 characters, from the server's settings") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false))
             PrimaryButton("Connect", enabled = url.isNotBlank() && code.length >= 8) {
                 scope.background({ runCatching { RemoteLink.pair(context, url, code) } }) { r ->
                     outcome = r.fold({ Outcome.Done("Paired. The link stays open in the background.") }, { Outcome.Refused("Could not pair: ${it.message}") })

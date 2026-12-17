@@ -165,7 +165,7 @@ fun WindowScreen(onBack: () -> Unit) {
 
                     Text(
                         if (canApprove) "Requested before window started: ready to approve now."
-                        else decision.let { (it as? Decision.Denied)?.why ?: "Waits for Sunday review." },
+                        else decision.let { (it as? Decision.Denied)?.why?.replaceFirstChar(Char::uppercase) ?: "Waits for Sunday review." },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -191,16 +191,21 @@ fun WindowScreen(onBack: () -> Unit) {
 
                         Spacer(Modifier.weight(1f))
 
-                        TextButton(
-                            onClick = {
-                                scope.background({ manager.dismissSundayRequest(request.id) }) {
-                                    outcome = it
-                                    version++
-                                }
+                        // Dismissing drops the request and its count; one tap could do it by mistake, so it asks first (2026-12-17).
+                        var confirm by remember { mutableStateOf(false) }
+                        TextButton(onClick = { confirm = true }) { Text("Dismiss", color = Palette.Closed) }
+                        if (confirm) androidx.compose.material3.AlertDialog(
+                            onDismissRequest = { confirm = false },
+                            title = { Text("Dismiss this request?") },
+                            text = { Text("\"$title${targetLabel?.let { ": $it" } ?: ""}\" goes to the history as dismissed. Asking again starts a new request.") },
+                            confirmButton = {
+                                TextButton(onClick = {
+                                    confirm = false
+                                    scope.background({ manager.dismissSundayRequest(request.id) }) { outcome = it; version++ }
+                                }) { Text("Dismiss", color = Palette.Closed) }
                             },
-                        ) {
-                            Text("Dismiss", color = Palette.Closed)
-                        }
+                            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Keep it") } },
+                        )
                     }
                 }
             }
