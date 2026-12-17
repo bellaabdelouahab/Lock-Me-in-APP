@@ -1,5 +1,15 @@
 package app.lockmein
 
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material.icons.filled.Today
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.Checklist
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -129,10 +139,12 @@ private fun LockApp(requested: String?) {
     val first = remember {
         if (BuildConfig.PREVIEW && intent(context)?.getBooleanExtra("demo", false) == true) {
             PreviewDemo.seed(context)
+            TaskDemo.seed(context, intent(context)?.getStringExtra("clock"))
         }
         requested?.let { name ->
             when (name.uppercase()) {
-                "HOME" -> Screen.HOME
+                "HOME", "PHONE" -> Screen.HOME
+                "TODAY", "DAY" -> Screen.TODAY
                 "HEALTH" -> Screen.HEALTH
                 "WINDOW", "REQUESTS" -> Screen.WINDOW
                 "LISTS", "APPS" -> Screen.LISTS
@@ -149,7 +161,7 @@ private fun LockApp(requested: String?) {
                 "REMOTE", "MCP" -> Screen.REMOTE
                 else -> Screen.entries.firstOrNull { it.name.equals(name, ignoreCase = true) }
             }
-        } ?: if (ConfigStore(context).protectionActive) Screen.HOME else Screen.SETUP
+        } ?: ConfigStore(context).let { if (!it.protectionActive) Screen.SETUP else if (it.setupComplete) Screen.TODAY else Screen.HOME }
     }
 
     var screen by rememberSaveable { mutableStateOf(first) }
@@ -167,7 +179,8 @@ private fun LockApp(requested: String?) {
     // Look, Connect Claude and About in Settings) and the three ways of looking back share Reports as tabs.
     val groups = listOf(
         DrawerGroup(null, listOf(
-            DrawerItem("Home", Screen.HOME, Icons.Filled.Home),
+            DrawerItem("Today", Screen.TODAY, Icons.Filled.Today),
+            DrawerItem("Phone", Screen.HOME, Icons.Filled.Home),
             DrawerItem("App rules", Screen.LISTS, Icons.Filled.Apps),
             DrawerItem("Screen filter", Screen.FILTER, Icons.Filled.Shield),
             DrawerItem("Requests", Screen.WINDOW, Icons.Filled.EventAvailable),
@@ -176,7 +189,9 @@ private fun LockApp(requested: String?) {
         )),
     )
     val reportTabs = listOf(Screen.HEALTH, Screen.REPORT, Screen.PHONE_USE)
-    val topLevel = groups.flatMap { g -> g.items.map { it.screen } }.toSet() + reportTabs
+    // The four bottom tabs (decision on the merged app): the day, routines, the plan, and the phone's lock.
+    val bottomTabs = listOf(Screen.TODAY, Screen.ROUTINES, Screen.PLAN, Screen.HOME)
+    val topLevel = groups.flatMap { g -> g.items.map { it.screen } }.toSet() + reportTabs + bottomTabs
     // Where a page inside an entry goes back to.
     val parent = mapOf(
         Screen.BROWSERS to Screen.LISTS,
@@ -275,6 +290,8 @@ private fun LockApp(requested: String?) {
             ) else null),
         ) {
             Navigation(navigate = { screen = it }) {
+              Column(Modifier.fillMaxSize()) {
+              Box(Modifier.weight(1f).then(if (screen in bottomTabs) Modifier.consumeWindowInsets(WindowInsets.navigationBars) else Modifier)) {
                 when (screen) {
                     Screen.HOME -> HomeScreen()
                     Screen.SETUP -> SetupScreen(onExit = home)
@@ -291,7 +308,31 @@ private fun LockApp(requested: String?) {
                     Screen.FILTER -> app.lockmein.ui.FilterScreen(onBack = home)
                     Screen.THEMES -> app.lockmein.ui.ThemesScreen(onBack = up)
                     Screen.REMOTE -> app.lockmein.ui.RemoteScreen(onBack = up)
+                    Screen.TODAY -> app.lockmein.ui.TodayScreen(openTask = remember { intent(context)?.let { i -> i.getStringExtra("task")?.toLongOrNull() ?: i.getLongExtra("task", 0L) }?.takeIf { it != 0L } })
+                    Screen.ROUTINES -> app.lockmein.ui.RoutinesScreen()
+                    Screen.PLAN -> app.lockmein.ui.PlanScreen()
                 }
+              }
+              if (screen in bottomTabs) {
+                NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow, tonalElevation = 0.dp) {
+                    listOf(
+                        Triple(Screen.TODAY, "Today", Icons.Filled.Today),
+                        Triple(Screen.ROUTINES, "Routines", Icons.Filled.Repeat),
+                        Triple(Screen.PLAN, "Plan", Icons.Filled.Checklist),
+                        Triple(Screen.HOME, "Phone", Icons.Filled.Shield),
+                    ).forEach { (dest, label, icon) ->
+                        NavigationBarItem(
+                            selected = screen == dest,
+                            onClick = { screen = dest },
+                            icon = { Icon(icon, contentDescription = null) },
+                            label = { Text(label) },
+                            colors = NavigationBarItemDefaults.colors(indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer),
+                        )
+                    }
+                }
+              }
+              }
             }
         }
     }

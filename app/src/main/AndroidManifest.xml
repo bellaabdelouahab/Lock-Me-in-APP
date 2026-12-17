@@ -89,6 +89,11 @@
             android:name=".UpdateReceiver"
             android:exported="false" />
 
+        <!-- Tasks at their time (docs/MERGE-DECISIONS.md O3): the ring and the Done / Floor done / Later buttons. -->
+        <receiver
+            android:name=".TaskAlarmReceiver"
+            android:exported="false" />
+
         <receiver
             android:name=".PackageReceiver"
             android:exported="true">

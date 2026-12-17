@@ -62,6 +62,14 @@ class ScreenShots(private val name: String, private val extras: Map<String, Any>
             for (s in listOf("HOME", "HEALTH", "WINDOW", "LISTS", "BROWSERS", "EMERGENCY", "REPORT", "SETTINGS", "REMOVE", "ABOUT")) {
                 add(arrayOf(s.lowercase(), mapOf("screen" to s, "demo" to true)))
             }
+            // The merged task screens (docs/PLAN-TASKS.md), from TaskDemo's sample day at 18:13 unless a clock is given.
+            for (s in listOf("TODAY", "ROUTINES", "PLAN")) {
+                add(arrayOf(s.lowercase(), mapOf("screen" to s, "demo" to true)))
+                add(arrayOf("${s.lowercase()}-dark", mapOf("screen" to s, "demo" to true, "dark" to true)))
+            }
+            add(arrayOf("today-morning", mapOf("screen" to "TODAY", "demo" to true, "clock" to "07:20")))
+            add(arrayOf("today-evening", mapOf("screen" to "TODAY", "demo" to true, "clock" to "21:50")))
+            add(arrayOf("today-evening-dark", mapOf("screen" to "TODAY", "demo" to true, "clock" to "21:50", "dark" to true)))
             add(arrayOf("lists-window-apps", mapOf("screen" to "LISTS", "tab" to 2, "demo" to true)))
             add(arrayOf("lists-watched", mapOf("screen" to "LISTS", "tab" to 3, "demo" to true)))
             add(arrayOf("drawer", mapOf("screen" to "HOME", "demo" to true, "openDrawer" to true)))

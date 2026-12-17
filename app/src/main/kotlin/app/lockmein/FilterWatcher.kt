@@ -48,6 +48,8 @@ class FilterWatcher : Service() {
             }
             // The task prompt (spec of 2026-12-06): reads the tasks every 15 minutes, asks in a prompted task's window.
             TaskPrompter.tick(this@FilterWatcher)
+            // The day's tasks for the task screens and their rings: every 10 minutes.
+            if (System.currentTimeMillis() - TaskRepo.sync.value.fetchedAt > 10 * 60_000L && !TaskRepo.sync.value.busy) TaskRepo.refresh(this@FilterWatcher)
             // Spec D1: an automatic bank pause ends when the bank app leaves or after 10 minutes.
             if (LockState(this@FilterWatcher).bankPause != null) passWorker.execute { runCatching { BankPauses.tick(this@FilterWatcher) } }
             else if (LockState(this@FilterWatcher).devOffForBank) passWorker.execute { runCatching { BankPauses.restoreDevOptions(this@FilterWatcher) } }

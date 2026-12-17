@@ -118,6 +118,9 @@ enum class Screen {
     FILTER,    // Screen filter: review, per app, eval, judge
     THEMES,    // Look and wallpaper
     REMOTE,    // Connect Claude (MCP link)
+    TODAY,     // The day's tasks (merged My Day, docs/PLAN-TASKS.md)
+    ROUTINES,
+    PLAN,
 }
 
 val LocalNavigate = compositionLocalOf<(Screen) -> Unit> { {} }

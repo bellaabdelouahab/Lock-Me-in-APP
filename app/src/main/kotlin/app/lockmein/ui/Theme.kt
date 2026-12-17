@@ -22,14 +22,19 @@ import androidx.compose.ui.unit.sp
  *
  * - Neutral almost everywhere: flat tonal surfaces (a card is a step lighter than the page in dark mode, white on a soft grey
  *   page in light mode), no borders, no gradients, no glows. Structure is felt, not seen.
- * - Colour only for meaning, always with an icon and a word: OK (green), needs attention (amber), closed (red). The teal accent
- *   marks what can be tapped and what is selected.
+ * - Colour only for meaning, always with an icon and a word: OK (green), needs attention (amber), closed (red). The blue-violet
+ *   accent (My Day's, since the merge of 2026-12-17) marks what can be tapped and what is selected; the NOW card on Today is the
+ *   one filled accent surface, a blue to violet gradient.
  * - Warm, low-saturation neutrals; off-white text on a near-black page in dark mode (never pure black or pure white).
  * - One big number per screen at most (the time left on Home). Section labels are small and quiet; titles carry the hierarchy.
  * - Shape: 20dp cards, 12dp small containers, pill buttons and badges.
  * Follows the system dark theme setting.
  */
 object Palette {
+    /** The NOW card (Today): My Day's blue to violet, the one bright surface of the app. */
+    val NowStart = Color(0xFF4F6BF5)
+    val NowEnd = Color(0xFF8A6CF0)
+
     val isDark: Boolean
         @Composable
         @ReadOnlyComposable
@@ -80,27 +85,27 @@ object Palette {
 }
 
 private val LightScheme = lightColorScheme(
-    primary = Color(0xFF006A60),
+    primary = Color(0xFF3A5BD9),
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFCDEAE4),
-    onPrimaryContainer = Color(0xFF00201C),
-    secondary = Color(0xFF4F5E5B),
+    primaryContainer = Color(0xFFDDE3FF),
+    onPrimaryContainer = Color(0xFF0B1A5C),
+    secondary = Color(0xFF545B72),
     onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFE2EBE8),
-    onSecondaryContainer = Color(0xFF1A2624),
-    background = Color(0xFFF3F4F2),
-    onBackground = Color(0xFF1B1C1B),
-    surface = Color(0xFFF3F4F2),
-    onSurface = Color(0xFF1B1C1B),
+    secondaryContainer = Color(0xFFE4E7F3),
+    onSecondaryContainer = Color(0xFF171C2E),
+    background = Color(0xFFF2F3F7),
+    onBackground = Color(0xFF16181D),
+    surface = Color(0xFFF2F3F7),
+    onSurface = Color(0xFF16181D),
     surfaceVariant = Color(0xFFFFFFFF),
-    onSurfaceVariant = Color(0xFF5F6461),
+    onSurfaceVariant = Color(0xFF5B6070),
     surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFFAFAF9),
+    surfaceContainerLow = Color(0xFFF9F9FC),
     surfaceContainer = Color(0xFFFFFFFF),
-    surfaceContainerHigh = Color(0xFFEDEEEC),
-    surfaceContainerHighest = Color(0xFFE6E8E5),
-    outline = Color(0xFFC9CCC9),
-    outlineVariant = Color(0xFFE7E8E6),
+    surfaceContainerHigh = Color(0xFFEBECF2),
+    surfaceContainerHighest = Color(0xFFE3E5EC),
+    outline = Color(0xFFC6C9D3),
+    outlineVariant = Color(0xFFE5E7EE),
     error = Color(0xFFB3261E),
     onError = Color(0xFFFFFFFF),
     errorContainer = Color(0xFFFBE3E0),
@@ -108,27 +113,27 @@ private val LightScheme = lightColorScheme(
 )
 
 private val DarkScheme = darkColorScheme(
-    primary = Color(0xFF8AD3C6),
-    onPrimary = Color(0xFF00342E),
-    primaryContainer = Color(0xFF1F3B37),
-    onPrimaryContainer = Color(0xFFCDEAE4),
-    secondary = Color(0xFFB4C4C0),
-    onSecondary = Color(0xFF1F2C2A),
-    secondaryContainer = Color(0xFF263230),
-    onSecondaryContainer = Color(0xFFD3E1DD),
-    background = Color(0xFF0F1011),
-    onBackground = Color(0xFFE5E3DF),
-    surface = Color(0xFF0F1011),
-    onSurface = Color(0xFFE5E3DF),
-    surfaceVariant = Color(0xFF1A1B1D),
-    onSurfaceVariant = Color(0xFF9DA19F),
-    surfaceContainerLowest = Color(0xFF0B0C0D),
-    surfaceContainerLow = Color(0xFF151618),
-    surfaceContainer = Color(0xFF1A1B1D),
-    surfaceContainerHigh = Color(0xFF232527),
-    surfaceContainerHighest = Color(0xFF2C2E30),
-    outline = Color(0xFF45494A),
-    outlineVariant = Color(0xFF2A2C2E),
+    primary = Color(0xFFAFC0FF),
+    onPrimary = Color(0xFF10226B),
+    primaryContainer = Color(0xFF2A3570),
+    onPrimaryContainer = Color(0xFFDDE3FF),
+    secondary = Color(0xFFBCC2D8),
+    onSecondary = Color(0xFF262B3D),
+    secondaryContainer = Color(0xFF262B3A),
+    onSecondaryContainer = Color(0xFFDCE0F0),
+    background = Color(0xFF0E1015),
+    onBackground = Color(0xFFE6E7EC),
+    surface = Color(0xFF0E1015),
+    onSurface = Color(0xFFE6E7EC),
+    surfaceVariant = Color(0xFF191B22),
+    onSurfaceVariant = Color(0xFFA0A5B4),
+    surfaceContainerLowest = Color(0xFF0A0B0F),
+    surfaceContainerLow = Color(0xFF14161C),
+    surfaceContainer = Color(0xFF191B22),
+    surfaceContainerHigh = Color(0xFF22252D),
+    surfaceContainerHighest = Color(0xFF2B2E37),
+    outline = Color(0xFF454957),
+    outlineVariant = Color(0xFF2A2D36),
     error = Color(0xFFF0A49B),
     onError = Color(0xFF5C1712),
     errorContainer = Color(0xFF3A201E),

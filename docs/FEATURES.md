@@ -253,6 +253,18 @@ app: the relay reads them through the task app's own MCP (`TASKS_MCP_URL` on the
   `anchor_prompt_answer`; the weekly report has a task prompts block.
 - **Not in this version:** locking apps for a task, prompts in work hours, AI on the phone.
 
+### 3.25 Tasks in Lock Me In (the merged My Day, 2026-12-17)
+
+Plan: docs/PLAN-TASKS.md. Decisions: docs/MERGE-DECISIONS.md (accepted 2026-12-17).
+- Four bottom tabs: Today, Routines, Plan, Phone (the lock's own home). Today opens first once setup is done.
+- Today: the NOW card (blue to violet, the one bright surface), Next, Needs a decision (one-offs from earlier days: Done, New time, Drop with a reason), the day line with grey prayer and work rows, Suggested, the week strip (in bed by 22:00, anchor), quick add. From 21:30 to fajr: tonight and tomorrow's first move only.
+- Answers are one set everywhere (O1): start, done, floor done, later, not now (with a new time today, or not today), drop. The full-screen task prompt sends the same answers.
+- The phone rings timed items itself (O3): exact alarm, a notification with Done, Floor done, Later 15 min. Items marked insist get the full-screen prompt instead.
+- Each morning the phone sends whether it saw him in bed by 22:00 (O4); Bedtime counts as done from that.
+- Daily items never wait as decisions (D1): the server logs a missed day and moves the item to today, at most every 5 minutes on a read and every 30 minutes at night.
+- Server: server/tasks.py in the relay, routes /phone/day, act, edit, add, routine, mode, scores, and MCP tools task_answers and set_day_mode. Vikunja stays the store of record behind the tasks MCP for now; the extra fields (short, place, floor, insist, kind) and the answers live in DATA_DIR/tasks.db. Switching off Vikunja waits for his yes.
+- Local first: the last day is kept on the phone (no backup) and changes wait in an outbox when offline.
+
 ## 9. What is not built
 
 - **Screen check** (always-on detection of explicit, suggestive or drawn ecchi content, black screen, go back, log, suspend after 3 flags in 10 minutes, fail closed on social apps and browsers). Designed, not built. Needs a model choice and tuning on the phone. It cannot be tested in the cloud.

@@ -182,7 +182,16 @@ object TaskPrompter {
         worker.execute {
             runCatching {
                 update(app, w) { TaskPromptRules.answered(it, answer, now(app), inFront, reason, text) }
-                if (TaskPromptRules.isDone(answer)) {
+                if (!testMode) {
+                    // One set of answers and one log with the Today screen (decision O1): the relay applies Done to the task.
+                    TaskRepo.load(app)
+                    val action = when (answer) { TaskAnswer.DOING -> "start"; else -> answer }
+                    val why = when (reason) {
+                        TaskReason.NOT_TODAY -> "not_today"; TaskReason.NO_TIME -> "no_time"; TaskReason.BLOCKED -> "blocked"
+                        TaskReason.DONT_WANT -> "dont_want"; null -> null; else -> "other"
+                    }
+                    TaskRepo.act(app, w.taskId, action, reason = why, words = text, source = "prompt")
+                } else if (TaskPromptRules.isDone(answer)) {
                     val store = Store(app)
                     store.addPendingDone(w.taskId)
                     if (testMode || RemoteLink.taskDone(app, w.taskId)) store.removePendingDone(w.taskId)

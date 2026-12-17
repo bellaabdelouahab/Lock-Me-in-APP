@@ -10,8 +10,8 @@ Env:
   PAIR_CODE    at least 8 characters; typed once into the phone (Lock Me In, Settings, Connect to server)
   DATA_DIR     where the phone's token hash is kept (default /data)
   TRAINING_DIR the volume shared with server/trainer (FEATURES 3.20): inbox, public key, offer, status (default /training)
-  TASKS_MCP_URL the task app's MCP (its secret URL): the phone's task prompts read today's tasks and tick "Done" through it, so
-               the phone never holds a key to the task app (spec of 2026-12-06)
+  TASKS_MCP_URL the task app's MCP (its secret URL): the phone's task prompts and task screens read and change tasks through
+               it, so the phone never holds a key to the task app (spec of 2026-12-06; server/tasks.py)
   PORT         default 8000
 """
 import asyncio
@@ -543,6 +543,10 @@ async def health(_request: Request):
     return JSONResponse({"phone_connected": phone.ws is not None, "paired": _device() is not None})
 
 
+import tasks as task_store  # the phone's task screens (server/tasks.py)
+
+task_routes, task_nightly = task_store.register(mcp, _phone_ok, _tasks_call)
+
 mcp_app = mcp.streamable_http_app()
 
 
@@ -595,9 +599,12 @@ async def recreation_loop():
 @asynccontextmanager
 async def lifespan(_app):
     task = asyncio.create_task(recreation_loop())
+    nightly = asyncio.create_task(task_nightly()) if TASKS_MCP_URL else None
     async with mcp.session_manager.run():
         yield
     task.cancel()
+    if nightly:
+        nightly.cancel()
 
 
 app = Starlette(
@@ -606,6 +613,7 @@ app = Starlette(
         Route("/phone/pair", pair, methods=["POST"]),
         Route("/phone/tasks", phone_tasks),
         Route("/phone/task_done", phone_task_done, methods=["POST"]),
+        *task_routes,
         Route("/train/register", train_register, methods=["POST"]),
         Route("/train/key", train_key),
         Route("/train/upload", train_upload, methods=["POST"]),

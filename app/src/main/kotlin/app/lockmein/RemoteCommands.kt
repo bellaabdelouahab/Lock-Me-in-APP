@@ -269,6 +269,9 @@ class RemoteCommands(private val context: Context) {
         }
     }
 
+    /** In bed by 22:00 on the night of [day] (O4), or null when it can't be told yet. */
+    fun bedScore(day: LocalDate): Boolean? = scoresFor(day, TrustedClock(context).now()).inBedBy22
+
     private fun dayScores(day: LocalDate, now: java.time.Instant): JsonElement {
         val log = PhoneUseLog(context)
         val d = scoresFor(day, now)

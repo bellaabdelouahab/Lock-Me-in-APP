@@ -119,6 +119,30 @@ object RemoteLink {
         }.getOrDefault(false)
     }
 
+    /**
+     * One call to the relay's task routes (server/tasks.py): GET when [body] is null, else a JSON POST. Returns the answer's body.
+     * Throws [java.io.IOException] when the relay can't be reached (try again later) and [TaskRefused] when it answered no.
+     * Blocks: off the main thread.
+     */
+    fun phoneCall(context: Context, path: String, body: String? = null): String {
+        val store = Store(context)
+        val url = store.url() ?: throw java.io.IOException("not connected to the relay")
+        val token = store.token() ?: throw java.io.IOException("not connected to the relay")
+        val request = Request.Builder().url("$url$path").header("Authorization", "Bearer $token")
+        if (body != null) request.post(body.toRequestBody("application/json".toMediaType()))
+        http.newCall(request.build()).execute().use { r ->
+            val text = r.body?.string().orEmpty()
+            if (r.code in 400..499) {
+                val error = runCatching { Json.parseToJsonElement(text).jsonObject["error"]?.jsonPrimitive?.content }.getOrNull()
+                throw TaskRefused(error ?: "the relay answered ${r.code}")
+            }
+            if (!r.isSuccessful) throw java.io.IOException("the relay answered ${r.code}")
+            return text
+        }
+    }
+
+    class TaskRefused(message: String) : Exception(message)
+
     fun disconnect(context: Context) {
         context.getSharedPreferences(AUTO, Context.MODE_PRIVATE).edit().putBoolean("done", true).apply()
         Store(context).clear()
