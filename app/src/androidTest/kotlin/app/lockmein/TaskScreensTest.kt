@@ -86,6 +86,16 @@ class TaskScreensTest {
     }
 
     @Test
+    fun doneOffersUndoAndUndoReopensIt() {
+        val now = TaskRepo.now(TaskDemo.zone)
+        TaskRepo.act(context, 233L, "done")
+        assertEquals(233L, TaskRepo.lastFinished.value!!.taskId)
+        assertFalse(Today.plan(TaskRepo.day.value!!, now).line.any { it.first.id == 233L })
+        TaskRepo.act(context, 233L, "undo")
+        assertTrue(Today.plan(TaskRepo.day.value!!, now).line.any { it.first.id == 233L })
+    }
+
+    @Test
     fun theTaskTabsOpen() {
         for (screen in listOf("TODAY", "ROUTINES", "PLAN")) {
             val intent = Intent(context, MainActivity::class.java).putExtra("screen", screen)

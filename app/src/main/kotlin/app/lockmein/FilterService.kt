@@ -282,10 +282,9 @@ class FilterService : AccessibilityService() {
             startSampling(pkg)
         } else {
             stopSampling()
-            val resetAction = decisionMachine.reset()
-            if (resetAction is FilterAction.ClearWarning) {
-                overlay?.dismiss()
-            }
+            decisionMachine.reset()
+            // Left for an app that is not watched: the warning goes, whatever state the check was in (it stuck at 1 before).
+            overlay?.dismiss()
         }
     }
 

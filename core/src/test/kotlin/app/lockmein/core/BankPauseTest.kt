@@ -22,10 +22,16 @@ class BankPauseTest {
     }
 
     @Test
-    fun leavingCountsOnlyAfterFiveSecondsOutOfTheBankApp() {
+    fun leavingCountsAfterOneAndAHalfSecondsOutOfTheBankApp() {
         val left = 1_000 + 60_000L // after a minute in the bank app
-        assertNull(BankPause.endReason(pause, left + 4_999, "launcher", false, leftAtMs = left))
-        assertEquals(BankPause.LEFT, BankPause.endReason(pause, left + 5_000, "launcher", false, leftAtMs = left))
+        assertNull(BankPause.endReason(pause, left + 1_499, "launcher", false, leftAtMs = left))
+        assertEquals(BankPause.LEFT, BankPause.endReason(pause, left + 1_500, "launcher", false, leftAtMs = left))
+    }
+
+    @Test
+    fun goingHomeAfterAFewSecondsInTheBankAppIsLeavingNotARefusal() {
+        val left = 1_000 + 8_000L // 17 Dec: home 8 s in waited 30 s before
+        assertEquals(BankPause.LEFT, BankPause.endReason(pause, left + 1_500, "com.mi.android.globallauncher", false, leftAtMs = left))
     }
 
     @Test

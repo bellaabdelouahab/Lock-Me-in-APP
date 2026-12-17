@@ -68,6 +68,14 @@ class FilterWatcher : Service() {
         }
     }
 
+    /** During a bank pause, every second (the 5 s beat made leaving it slow): ends it as soon as the bank app is left. */
+    private val pauseTick = object : Runnable {
+        override fun run() {
+            if (LockState(this@FilterWatcher).bankPause != null) passWorker.execute { runCatching { BankPauses.tick(this@FilterWatcher) } }
+            main.postDelayed(this, 1_000L)
+        }
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
@@ -75,6 +83,8 @@ class FilterWatcher : Service() {
         goForeground()
         watch = FilterWatch(startedAt = SystemClock.uptimeMillis(), wasDown = LockState(this).filterDown)
         current = watch
+        running = this
+        main.post(pauseTick)
         for (key in listOf(Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, Settings.Secure.ACCESSIBILITY_ENABLED)) {
             contentResolver.registerContentObserver(Settings.Secure.getUriFor(key), false, observer)
         }
@@ -113,16 +123,18 @@ class FilterWatcher : Service() {
         contentResolver.unregisterContentObserver(observer)
         runCatching { unregisterReceiver(screen) }
         if (current === watch) current = null
+        if (running === this) running = null
         super.onDestroy()
     }
 
     /** On the main thread. */
-    private fun evaluate() {
+    internal fun evaluate() {
         if (!shouldRun(this)) {
             stopSelf()
             return
         }
         val state = LockState(this)
+        watch.quickRecovery = state.downForBank
         val working = watch.check(SystemClock.uptimeMillis(), FilterService.isListed(this))
         if (working == !state.filterDown) return
         state.filterDown = !working
@@ -215,6 +227,9 @@ class FilterWatcher : Service() {
         @Volatile
         private var current: FilterWatch? = null
 
+        @Volatile
+        private var running: FilterWatcher? = null
+
         /** For the emulator tests: whether the running watcher counts the filter as off (null when it is not running). */
         @androidx.annotation.VisibleForTesting
         val filterDownNow: Boolean? get() = current?.down
@@ -222,7 +237,8 @@ class FilterWatcher : Service() {
         /** The filter service is alive (called every 5 seconds by it). */
         fun beat() {
             val at = SystemClock.uptimeMillis()
-            Handler(Looper.getMainLooper()).post { current?.beat(at) }
+            // Evaluated at once when the filter is counted off, so the watched apps reopen as soon as it answers (not at the next tick).
+            Handler(Looper.getMainLooper()).post { current?.beat(at); if (current?.down == true) running?.evaluate() }
         }
 
         private fun shouldRun(context: Context): Boolean =

@@ -113,7 +113,7 @@ fun TodayScreen(openTask: Long? = null) {
         runCatching { PrayerTimes(config?.fajrConfig() ?: FajrConfig(), zone).on(now.toLocalDate()) }.getOrNull()
     }
     val morning = prayers?.fajr ?: LocalTime.of(5, 0)
-    Page(title = now.format(dateTitle), actions = { SyncAction() }) {
+    Page(title = now.format(dateTitle), actions = { SyncAction() }, bottomBar = { UndoBar() }) {
         if (data == null) {
             NoDay()
             return@Page
@@ -122,6 +122,7 @@ fun TodayScreen(openTask: Long? = null) {
         val open: (Long) -> Unit = { sheet = TaskSheet.Details(it) }
         if (plan.evening != null) {
             Evening(plan, now, open)
+            DoneList(doneTasks(data))
         } else {
             plan.now?.let { item ->
                 NowCard(
@@ -212,33 +213,14 @@ private fun Decisions(plan: Today.Plan, now: ZonedDateTime, onOpen: (Long) -> Un
 /** The day as one line in time order, with grey rows for prayers and work (O6) and what was done earlier folded into one line. */
 @Composable
 private fun DayLine(data: DayData, plan: Today.Plan, now: ZonedDateTime, prayers: PrayerTimes.Day?, open: (Long) -> Unit) {
-    val context = LocalContext.current
-    var showDone by remember { mutableStateOf(false) }
-    val doneIds = data.answersToday.filter { it.action in setOf("done", "floor_done") }.map { it.taskId }.toSet()
-    val doneTasks = data.doneToday + data.tasks.filter { it.id in doneIds && data.doneToday.none { d -> d.id == it.id } }
+    val doneTasks = doneTasks(data)
     // Visible progress pulls him (vault State, 2026-12-06): done out of what today holds, as a number and a bar.
     val total = doneTasks.size + plan.line.size + plan.untimedAnchors.size
     SectionTitle("Today", if (total > 0) "${doneTasks.size} of $total done" else null)
     if (total > 0) Box(Modifier.fillMaxWidth().padding(horizontal = 4.dp).height(6.dp).clip(PillShape).background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
         Box(Modifier.fillMaxWidth(doneTasks.size.toFloat() / total).height(6.dp).clip(PillShape).background(MaterialTheme.colorScheme.primary))
     }
-    if (doneTasks.isNotEmpty()) {
-        Row(
-            Modifier.fillMaxWidth().clip(CardShape).clickable { showDone = !showDone }.padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("✓", color = Palette.Ok, modifier = Modifier.width(52.dp))
-            Text("${doneTasks.size} done earlier", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f))
-        }
-        if (showDone) doneTasks.forEach { t ->
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(Today.shortTitle(t), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f).padding(start = 52.dp))
-                TextButton(onClick = { TaskRepo.act(context, t.id, "undo") }) { Text("Undo") }
-            }
-        }
-    }
+    DoneList(doneTasks)
     val context0 = remember(plan.day, prayers) { Today.contextRows(plan.day, prayers) }
     data class Entry(val at: LocalTime, val task: Pair<DayTask, ZonedDateTime>?, val label: String?)
     val entries = (plan.line.map { Entry(it.second.toLocalTime(), it, null) } + context0.map { Entry(it.at, null, it.label) })
@@ -249,6 +231,38 @@ private fun DayLine(data: DayData, plan: Today.Plan, now: ZonedDateTime, prayers
         else {
             val (t, at) = e.task
             LineRow(t, at, isNow = t.id == plan.now?.task?.id, late = t.isDaily && at.isBefore(now) && t.id != plan.now?.task?.id) { open(t.id) }
+        }
+    }
+}
+
+/** Tasks done today: what was done or dropped, folded into one line; each can be reopened (2026-12-17: a mis-tick could not be found). */
+internal fun doneTasks(data: DayData): List<DayTask> {
+    val doneIds = data.answersToday.filter { it.action in setOf("done", "floor_done", "drop") }.map { it.taskId }.distinct()
+    return data.doneToday + doneIds.mapNotNull { id ->
+        if (data.doneToday.any { it.id == id }) null
+        else data.tasks.firstOrNull { it.id == id }
+    }
+}
+
+@Composable
+private fun DoneList(doneTasks: List<DayTask>) {
+    val context = LocalContext.current
+    var showDone by remember { mutableStateOf(false) }
+    if (doneTasks.isEmpty()) return
+    Row(
+        Modifier.fillMaxWidth().clip(CardShape).clickable { showDone = !showDone }.padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("✓", color = Palette.Ok, modifier = Modifier.width(52.dp))
+        Text("Done today: ${doneTasks.size}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f))
+        Text(if (showDone) "Hide" else "Show", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+    }
+    if (showDone) doneTasks.forEach { t ->
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(Today.shortTitle(t), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f).padding(start = 52.dp))
+            TextButton(onClick = { TaskRepo.act(context, t.id, "undo") }) { Text("Reopen") }
         }
     }
 }
@@ -386,7 +400,7 @@ fun Dots(states: List<String?>) {
 fun PlanScreen() {
     val (data, now) = rememberDay()
     var sheet by remember { mutableStateOf<TaskSheet?>(null) }
-    Page(title = "Plan", actions = { SyncAction() }) {
+    Page(title = "Plan", actions = { SyncAction() }, bottomBar = { UndoBar() }) {
         if (data == null) { NoDay(); return@Page }
         val zone = now.zone
         val today = now.toLocalDate()
@@ -431,4 +445,27 @@ fun PlanScreen() {
         }
     }
     TaskSheets(sheet, data, now, onClose = { sheet = null }, open = { sheet = it })
+}
+
+/**
+ * For 6 s after a task is marked done, floor done or dropped: "Undo" puts it back (2026-12-17: a weekly task ticked by mistake
+ * had moved a week on and could not be found). Undo on the server restores the due date and reminders too.
+ */
+@Composable
+internal fun UndoBar() {
+    val context = LocalContext.current
+    val last by TaskRepo.lastFinished.collectAsState()
+    val item = last ?: return
+    LaunchedEffect(item) { kotlinx.coroutines.delay(6_000); TaskRepo.clearLastFinished(item) }
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).clip(CardShape)
+            .background(MaterialTheme.colorScheme.inverseSurface).padding(start = 16.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(item.label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.inverseOnSurface,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        TextButton(onClick = { TaskRepo.act(context, item.taskId, "undo"); TaskRepo.clearLastFinished(item) }) {
+            Text("Undo", color = MaterialTheme.colorScheme.inversePrimary)
+        }
+    }
 }

@@ -55,8 +55,12 @@ def db() -> sqlite3.Connection:
         CREATE TABLE IF NOT EXISTS day_time (task_id INTEGER, day TEXT, time TEXT, PRIMARY KEY (task_id, day));
         """
     )
-    if "anchor" not in {r[1] for r in c.execute("PRAGMA table_info(answers)")}:
+    cols = {r[1] for r in c.execute("PRAGMA table_info(answers)")}
+    if "anchor" not in cols:
         c.execute("ALTER TABLE answers ADD COLUMN anchor INTEGER")
+    if "prev_due" not in cols:  # what Undo puts back: a repeating task's due date moves on when it is marked done
+        c.execute("ALTER TABLE answers ADD COLUMN prev_due TEXT")
+        c.execute("ALTER TABLE answers ADD COLUMN prev_reminders TEXT")
     return c
 
 
@@ -263,6 +267,10 @@ async def act(body: dict, source: str = "phone") -> dict:
     daily = task is not None and kind_of(task) == "daily"
     tomorrow = reason == "not_today" or bool(body.get("tomorrow"))
     new_time = None
+    prev_due = prev_reminders = None
+    if action in ("done", "floor_done", "drop") and task is not None:
+        prev_due = task.get("due")
+        prev_reminders = json.dumps(task.get("reminders") or [])
     if action in ("done", "floor_done"):
         await call("update_task", {"task_id": task_id, "done": True})
     elif action == "drop":
@@ -293,12 +301,31 @@ async def act(body: dict, source: str = "phone") -> dict:
     elif action == "retime":
         raise ValueError("retime needs a time (HH:MM)")
     elif action == "undo":
-        await call("update_task", {"task_id": task_id, "done": False})
+        # Puts the task back as it was before the last done, floor done or drop today: open, its due date and reminders
+        # (a repeating task had moved to its next date), and that answer taken out of the log.
+        c1 = db()
+        try:
+            last = c1.execute("SELECT id, prev_due, prev_reminders FROM answers WHERE task_id = ? AND day = ? AND action IN "
+                              "('done','floor_done','drop') ORDER BY id DESC LIMIT 1", (task_id, today.isoformat())).fetchone()
+            args = {"task_id": task_id, "done": False}
+            if last and last["prev_due"]:
+                args["due"] = last["prev_due"]
+                if last["prev_reminders"]:
+                    args["reminders"] = json.loads(last["prev_reminders"])
+            await call("update_task", args)
+            if last:
+                c1.execute("DELETE FROM answers WHERE id = ?", (last["id"],))
+                c1.commit()
+        finally:
+            c1.close()
+        _undo_daily(task_id, today)  # a daily item's log for today goes too (it was done, floor or skipped)
+        return {"ok": True, "action": action, "new_time": None, "restored_due": last["prev_due"] if last else None}
     c = db()
     try:
-        c.execute("INSERT INTO answers (task_id, title, day, at, action, reason, words, new_time, source, app, anchor) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+        c.execute("INSERT INTO answers (task_id, title, day, at, action, reason, words, new_time, source, app, anchor, prev_due, prev_reminders) "
+                  "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                   (task_id, title, today.isoformat(), now().isoformat(timespec="seconds"), action, reason, words, new_time, source,
-                   body.get("app"), int(((task or {}).get("priority") or 0) >= 5)))
+                   body.get("app"), int(((task or {}).get("priority") or 0) >= 5), prev_due, prev_reminders))
         if daily:
             # Not now with a time later today is not a skip; not now for tomorrow is.
             state = {"done": "done", "floor_done": "floor", "drop": "skipped"}.get(action)
@@ -313,6 +340,15 @@ async def act(body: dict, source: str = "phone") -> dict:
     finally:
         c.close()
     return {"ok": True, "action": action, "new_time": new_time}
+
+
+def _undo_daily(task_id: int, today: date) -> dict:
+    c = db()
+    try:
+        c.execute("DELETE FROM daily_log WHERE task_id = ? AND day = ?", (task_id, today.isoformat()))
+        c.commit()
+    finally:
+        c.close()
 
 
 EDITABLE = ("title", "notes", "due", "priority", "list")

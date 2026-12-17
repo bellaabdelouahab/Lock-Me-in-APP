@@ -31,6 +31,16 @@ import java.time.ZonedDateTime
 object TaskRepo {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lock = Mutex()
+    /** The last task marked done, floor done or dropped, for the Undo bar (cleared after a few seconds or on undo). */
+    data class Finished(val taskId: Long, val label: String, val at: Long = System.nanoTime())
+
+    private val _lastFinished = MutableStateFlow<Finished?>(null)
+    val lastFinished: StateFlow<Finished?> = _lastFinished
+
+    fun clearLastFinished(item: Finished) {
+        _lastFinished.compareAndSet(item, null)
+    }
+
     private val _day = MutableStateFlow<DayData?>(null)
     val day: StateFlow<DayData?> = _day
     private val _sync = MutableStateFlow(Sync())
@@ -178,6 +188,10 @@ object TaskRepo {
             }
             if (action == "undo") log = log.filterNot { it.taskId == taskId && it.day == today.toString() }
             _day.value = d.copy(answersToday = answers, tasks = tasks, dailyLog = log)
+            if (action in setOf("done", "floor_done", "drop") && task != null) {
+                val what = if (action == "drop") "Dropped" else if (action == "floor_done") "Floor done" else "Done"
+                _lastFinished.value = Finished(taskId, "$what: ${Today.shortTitle(task)}")
+            }
             runCatching { cache(context).writeText(_day.value!!.encode()) }
         }
         enqueue(context, "/phone/act", buildJsonObject {

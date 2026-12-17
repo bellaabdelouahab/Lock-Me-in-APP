@@ -196,6 +196,20 @@ def test_tomorrow_works_with_any_reason_and_skips_a_daily_item():
     assert any(r["task_id"] == 3 and r["day"] == today and r["state"] == "skipped" for r in tasks.answers_view(1)["daily_items"])
 
 
+def test_undo_puts_a_repeating_task_back_on_its_date_with_its_reminders():
+    # 17 Dec: "Yousef: the week's shop" ticked by mistake moved 7 days on and could not be found to untick.
+    app = FakeApp([{"id": 231, "title": "Yousef: the week's shop", "priority": 3, "due": at(-1, 17, 15),
+                    "repeat_after_days": 7.0, "reminders": [at(-1, 17, 0)], "project_id": 1}])
+    tasks.call = app
+    before = app.items[231]["due"]
+    run(tasks.act({"task_id": 231, "action": "done"}))
+    assert app.items[231]["due"] != before
+    out = run(tasks.act({"task_id": 231, "action": "undo"}))
+    assert out["restored_due"] == before and app.items[231]["due"] == before
+    assert app.items[231]["reminders"] == [at(-1, 17, 0)] and app.items[231]["done"] is False
+    assert not [a for a in tasks.answers_view(1)["answers"] if a["task_id"] == 231]
+
+
 def test_insist_ids_lists_the_tasks_marked_for_the_prompt():
     app = sample()
     tasks.call = app

@@ -1,5 +1,7 @@
 package app.lockmein.ui
 
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.imePadding
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.activity.compose.BackHandler
@@ -150,6 +152,8 @@ fun Page(
     onBack: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
     bottomBar: @Composable () -> Unit = {},
+    /** False for a page that scrolls a list of its own (a LazyColumn given the rest of the height). */
+    scroll: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     if (onBack != null) BackHandler(onBack = onBack)
@@ -206,9 +210,12 @@ fun Page(
             Modifier
                 .padding(padding)
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
+                // The keyboard pushes the page up instead of covering the field being typed in (edge to edge, adjustResize alone does not).
+                .consumeWindowInsets(padding)
+                .imePadding()
+                .then(if (scroll) Modifier.verticalScroll(rememberScrollState()) else Modifier)
                 .padding(horizontal = 16.dp, vertical = 8.dp)
-                .padding(bottom = 32.dp),
+                .padding(bottom = if (scroll) 32.dp else 0.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             content = content,
         )

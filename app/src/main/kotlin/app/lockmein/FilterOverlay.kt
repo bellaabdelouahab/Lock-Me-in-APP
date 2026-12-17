@@ -130,6 +130,9 @@ class FilterOverlay(private val context: Context) {
             }
         }
         count.postDelayed(tick, 1000)
+        // Fixed 2026-12-17 (stuck at 1 over the home screen): the banner removes itself 2 s after its countdown, whatever the
+        // filter's second check did or did not do; the check itself acts at 0. Tied to this banner, so a newer one is not touched.
+        frame.postDelayed({ if (view === frame) dismiss() }, seconds * 1000L + 2_000L)
         bar.animate().scaleX(0f).setDuration(seconds * 1000L).setInterpolator(android.view.animation.LinearInterpolator()).start()
 
         // Non-blocking, pinned near the top: he can still scroll away or switch apps during the countdown.

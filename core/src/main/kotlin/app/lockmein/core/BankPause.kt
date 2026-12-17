@@ -22,14 +22,14 @@ data class BankPause(val pkg: String, val startMs: Long, val auto: Boolean) {
             return runCatching { BankPause(p[0], p[1].toLong(), p[2].toBoolean()) }.getOrNull()
         }
 
-        /** Out of the bank app this long before the pause ends: a dialog, a crash screen or a quick switch is not leaving. */
-        const val LEAVE_GRACE_MS = 5_000L
+        /** Out of the bank app this long before the pause ends: a dialog or a crash screen is not leaving (was 5 s to 2026-12-17). */
+        const val LEAVE_GRACE_MS = 1_500L
 
         /**
          * A bank app gone within [QUICK_EXIT_MS] of the pause starting most likely refused to start (its check ran before the
          * filter was off): the pause waits [RETRY_GRACE_MS] so the next open finds the filter already off (spec B1).
          */
-        const val QUICK_EXIT_MS = 20_000L
+        const val QUICK_EXIT_MS = 5_000L // a refusal comes within a second or two; was 20 s, which made a quick trip home wait 30 s
         const val RETRY_GRACE_MS = 30_000L
 
         /**

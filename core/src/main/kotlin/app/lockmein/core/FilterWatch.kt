@@ -17,6 +17,13 @@ class FilterWatch(
 ) {
     var down: Boolean = wasDown
         private set
+
+    /**
+     * Set while the filter is off for a bank pause (it switched itself off; nothing was tampered with): one fresh heartbeat
+     * after it is back on in Accessibility is enough to reopen (2026-12-17, apps took 10 s to come back). Still fails closed:
+     * heartbeats sent while it was off do not count.
+     */
+    var quickRecovery: Boolean = false
     private var lastBeat: Long = startedAt
     private var beatsSinceDown = 0
 
@@ -37,7 +44,7 @@ class FilterWatch(
             down = true
             // Heartbeats sent while the filter was switched off or silent do not count toward reopening.
             if (!listed) beatsSinceDown = 0
-        } else if (down && beatsSinceDown >= BEATS_TO_RECOVER) {
+        } else if (down && beatsSinceDown >= (if (quickRecovery) 1 else BEATS_TO_RECOVER)) {
             down = false
         }
         return !down
