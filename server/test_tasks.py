@@ -165,6 +165,44 @@ def test_mode_and_bed_score():
     assert any(r["task_id"] == 2 and r["day"] == yesterday and r["state"] == "done" and r["source"] == "phone_bed" for r in log)
 
 
+
+def test_a_daily_items_new_time_is_for_today_only():
+    app = sample()
+    tasks.call = app
+    tasks._last_roll = 0
+    run(tasks.day_view())  # rolls Walk to today 17:15
+    before = app.items[3]["due"]
+    run(tasks.act({"task_id": 3, "action": "retime", "time": "19:05"}))
+    assert app.items[3]["due"] == before, "the habit's own clock is left as it is"
+    by = {t["id"]: t for t in run(tasks.day_view())["tasks"]}
+    assert "T19:05" in by[3]["due"], by[3]["due"]
+    today = datetime.now(TZ).date().isoformat()
+    log = tasks.answers_view(1)["daily_items"]
+    assert not any(r["task_id"] == 3 and r["day"] == today and r["state"] == "skipped" for r in log)
+
+
+def test_tomorrow_works_with_any_reason_and_skips_a_daily_item():
+    app = sample()
+    tasks.call = app
+    tasks._last_roll = 0
+    run(tasks.day_view())
+    run(tasks.act({"task_id": 1, "action": "not_now", "reason": "blocked", "tomorrow": True}))
+    tomorrow = (datetime.now(TZ) + timedelta(days=1)).date()
+    assert tasks.parse_due(app.items[1]["due"]).date() == tomorrow and "T19:45" in app.items[1]["due"]
+    walk = app.items[3]["due"]
+    run(tasks.act({"task_id": 3, "action": "not_now", "reason": "no_time", "tomorrow": True}))
+    assert app.items[3]["due"] == walk
+    today = datetime.now(TZ).date().isoformat()
+    assert any(r["task_id"] == 3 and r["day"] == today and r["state"] == "skipped" for r in tasks.answers_view(1)["daily_items"])
+
+
+def test_insist_ids_lists_the_tasks_marked_for_the_prompt():
+    app = sample()
+    tasks.call = app
+    run(tasks.edit({"task_id": 4, "insist": True}))
+    assert 4 in tasks.insist_ids()
+
+
 if __name__ == "__main__":
     n = 0
     for name, fn in list(globals().items()):

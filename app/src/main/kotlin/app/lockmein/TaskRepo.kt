@@ -147,24 +147,43 @@ object TaskRepo {
         time: String? = null,
         date: String? = null,
         source: String = "phone",
+        tomorrow: Boolean = false,
     ) {
         val d = _day.value
         if (d != null) {
+            val zone = ZoneId.of(d.zone)
+            val today = Today.dayOf(now(zone), java.time.LocalTime.of(5, 0))
             val answer = DayAnswer(taskId, action, reason, words, newTime = time, at = now().toOffsetDateTime().toString(), source = source)
             val answers = if (action == "undo") d.answersToday.filterNot { it.taskId == taskId && it.action in DONE } else d.answersToday + answer
             var tasks = d.tasks
+            var log = d.dailyLog
+            val task = d.tasks.firstOrNull { it.id == taskId }
             if (time != null && (action == "retime" || action == "not_now")) {
-                val zone = ZoneId.of(d.zone)
-                val day = date?.let(LocalDate::parse) ?: Today.dayOf(now(zone), java.time.LocalTime.of(5, 0))
+                // A daily item moves for today only on the server too; shown at the new time here until the next read.
+                val day = date?.let(LocalDate::parse) ?: today
                 val at = day.atTime(java.time.LocalTime.parse(time)).atZone(zone).toOffsetDateTime().toString()
-                tasks = tasks.map { if (it.id == taskId && !it.isDaily) it.copy(due = at) else it }
+                tasks = tasks.map { if (it.id == taskId) it.copy(due = at) else it }
+            } else if (action == "not_now" && (tomorrow || reason == "not_today") && task != null) {
+                if (task.isDaily) log = log + app.lockmein.core.DailyEntry(taskId, today.toString(), "skipped")
+                else tasks = tasks.map { t ->
+                    if (t.id != taskId) t else {
+                        val due = Today.due(t, zone)
+                        val clock = due?.toLocalTime() ?: java.time.LocalTime.of(19, 0)
+                        t.copy(due = today.plusDays(1).atTime(clock).atZone(zone).toOffsetDateTime().toString())
+                    }
+                }
             }
-            _day.value = d.copy(answersToday = answers, tasks = tasks)
+            if (task != null && task.isDaily && action in setOf("done", "floor_done", "drop")) {
+                log = log + app.lockmein.core.DailyEntry(taskId, today.toString(), if (action == "done") "done" else if (action == "floor_done") "floor" else "skipped")
+            }
+            if (action == "undo") log = log.filterNot { it.taskId == taskId && it.day == today.toString() }
+            _day.value = d.copy(answersToday = answers, tasks = tasks, dailyLog = log)
             runCatching { cache(context).writeText(_day.value!!.encode()) }
         }
         enqueue(context, "/phone/act", buildJsonObject {
             put("task_id", taskId); put("action", action); put("source", source)
             reason?.let { put("reason", it) }; words?.let { put("words", it) }; time?.let { put("time", it) }; date?.let { put("date", it) }
+            if (tomorrow) put("tomorrow", true)
         })
     }
 

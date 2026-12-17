@@ -190,7 +190,11 @@ object Today {
         val day = dayOf(now, morning)
         val from = day.atStartOfDay(zone)
         val to = from.plusDays(1)
-        val doneHere = data.answersToday.filter { it.action == "done" || it.action == "floor_done" || it.action == "drop" }.map { it.taskId }.toSet()
+        // Off today: done, floor done, dropped or put to tomorrow here, and daily items logged done, floor or skipped for the day.
+        val doneHere = data.answersToday.filter {
+            it.action == "done" || it.action == "floor_done" || it.action == "drop" || (it.action == "not_now" && it.reason == "not_today")
+        }.map { it.taskId }.toSet() +
+            data.dailyLog.filter { it.day == day.toString() && it.state in setOf("done", "floor", "skipped") }.map { it.taskId }
         val open = data.tasks.filter { !it.done && it.id !in doneHere && !it.isObjective && !it.isMilestone }
         // A daily item still dated on an earlier day (the night roll has not run yet) is today's at its own clock time.
         val dated = open.mapNotNull { t ->

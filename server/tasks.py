@@ -52,6 +52,7 @@ def db() -> sqlite3.Connection:
             PRIMARY KEY (task_id, day));
         CREATE TABLE IF NOT EXISTS day_mode (day TEXT PRIMARY KEY, mode TEXT, at TEXT);
         CREATE TABLE IF NOT EXISTS day_scores (day TEXT PRIMARY KEY, bed INTEGER, at TEXT);
+        CREATE TABLE IF NOT EXISTS day_time (task_id INTEGER, day TEXT, time TEXT, PRIMARY KEY (task_id, day));
         """
     )
     if "anchor" not in {r[1] for r in c.execute("PRAGMA table_info(answers)")}:
@@ -186,6 +187,11 @@ async def day_view(day: date | None = None) -> dict:
                 plans[t["id"]] = {k: t.get(k) for k in ("why", "weight", "locked")}
         ext = {r["task_id"]: dict(r) for r in c.execute("SELECT * FROM task_ext")}
         shaped = [shape(t, ext.get(t["id"]), plans.get(t["id"])) for t in tasks]
+        # A daily item moved for today only (its own clock in the task app is left as it is).
+        moved = {r["task_id"]: r["time"] for r in c.execute("SELECT task_id, time FROM day_time WHERE day = ?", (today.isoformat(),))}
+        for t in shaped:
+            if t["kind"] == "daily" and t["id"] in moved:
+                t["due"] = datetime.combine(today, _clock(moved[t["id"]]), ZONE).isoformat(timespec="minutes")
         done_today = [shape(t, ext.get(t["id"]), plans.get(t["id"])) | {"done_at": t.get("done_at")}
                       for t in overview.get("done_today") or []]
         week_start = today - timedelta(days=(today.weekday() + 1) % 7)  # Sunday
@@ -255,6 +261,7 @@ async def act(body: dict, source: str = "phone") -> dict:
     title = (task or {}).get("title") or body.get("title") or ""
     today = now().date()
     daily = task is not None and kind_of(task) == "daily"
+    tomorrow = reason == "not_today" or bool(body.get("tomorrow"))
     new_time = None
     if action in ("done", "floor_done"):
         await call("update_task", {"task_id": task_id, "done": True})
@@ -266,7 +273,7 @@ async def act(body: dict, source: str = "phone") -> dict:
         else:
             line = f"Dropped {today.strftime('%-d %b')}: {words}"
             await call("update_task", {"task_id": task_id, "done": True, "description": _note_line(task, line)})
-    elif action in ("retime", "not_now") and (body.get("time") or (action == "not_now" and reason == "not_today")):
+    elif action in ("retime", "not_now") and (body.get("time") or (action == "not_now" and tomorrow)):
         due = parse_due(task.get("due")) or datetime.combine(today, time(19, 0), ZONE)
         if body.get("time"):
             target = datetime.combine(date.fromisoformat(body.get("date") or today.isoformat()), _clock(body["time"]), ZONE)
@@ -274,6 +281,14 @@ async def act(body: dict, source: str = "phone") -> dict:
             target = datetime.combine(today + timedelta(days=1), due.timetz().replace(tzinfo=None), ZONE)
         if not daily:
             await call("update_task", {"task_id": task_id, "due": target.isoformat(timespec="minutes")})
+        elif body.get("time") and target.date() == today:
+            # A daily item keeps its own clock: today's new time is kept here and shown for today only.
+            c0 = db()
+            try:
+                c0.execute("INSERT OR REPLACE INTO day_time (task_id, day, time) VALUES (?,?,?)", (task_id, today.isoformat(), body["time"]))
+                c0.commit()
+            finally:
+                c0.close()
         new_time = target.isoformat(timespec="minutes")
     elif action == "retime":
         raise ValueError("retime needs a time (HH:MM)")
@@ -285,7 +300,10 @@ async def act(body: dict, source: str = "phone") -> dict:
                   (task_id, title, today.isoformat(), now().isoformat(timespec="seconds"), action, reason, words, new_time, source,
                    body.get("app"), int(((task or {}).get("priority") or 0) >= 5)))
         if daily:
-            state = {"done": "done", "floor_done": "floor", "drop": "skipped", "not_now": "skipped"}.get(action)
+            # Not now with a time later today is not a skip; not now for tomorrow is.
+            state = {"done": "done", "floor_done": "floor", "drop": "skipped"}.get(action)
+            if action == "not_now" and (tomorrow or not body.get("time")):
+                state = "skipped"
             if action == "undo":
                 c.execute("DELETE FROM daily_log WHERE task_id = ? AND day = ?", (task_id, today.isoformat()))
             elif state:
@@ -401,6 +419,15 @@ def set_scores(body: dict) -> dict:
     finally:
         c.close()
     return {"ok": True}
+
+
+def insist_ids() -> set[int]:
+    """Tasks he marked for the full-screen prompt on the phone (the prompt feed adds the prompt label to them)."""
+    c = db()
+    try:
+        return {r["task_id"] for r in c.execute("SELECT task_id FROM task_ext WHERE insist = 1")}
+    finally:
+        c.close()
 
 
 def answers_view(days: int = 7) -> dict:

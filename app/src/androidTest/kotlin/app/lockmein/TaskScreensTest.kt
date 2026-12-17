@@ -57,6 +57,35 @@ class TaskScreensTest {
     }
 
     @Test
+    fun notNowForTomorrowTakesAOneOffOffTodayWithAnyReason() {
+        val now = TaskRepo.now(TaskDemo.zone)
+        val cook = TaskRepo.day.value!!.tasks.first { it.id == 233L }
+        TaskRepo.act(context, cook.id, "not_now", reason = "blocked", tomorrow = true)
+        val plan = Today.plan(TaskRepo.day.value!!, now)
+        assertFalse(plan.line.any { it.first.id == cook.id })
+        val moved = Today.due(TaskRepo.day.value!!.tasks.first { it.id == cook.id }, TaskDemo.zone)!!
+        assertEquals(today.plusDays(1), moved.toLocalDate())
+        assertEquals(LocalTime.of(19, 30), moved.toLocalTime())
+        assertTrue(TaskRepo.sentForTesting.single().second.contains("\"tomorrow\":true"))
+    }
+
+    @Test
+    fun skippingADailyItemTakesItOffTodayOnly() {
+        val now = TaskRepo.now(TaskDemo.zone)
+        TaskRepo.act(context, 208L, "not_now", reason = "not_today", tomorrow = true)
+        assertFalse(Today.plan(TaskRepo.day.value!!, now).line.any { it.first.id == 208L })
+        assertEquals("skipped", Today.dailyState(TaskRepo.day.value!!, 208L, today.toString()))
+    }
+
+    @Test
+    fun aNewTimeLaterTodayKeepsTheItemOnToday() {
+        val now = TaskRepo.now(TaskDemo.zone)
+        TaskRepo.act(context, 208L, "not_now", reason = "no_time", time = "22:40")
+        val line = Today.plan(TaskRepo.day.value!!, now).line
+        assertTrue(line.any { it.first.id == 208L && it.second.toLocalTime() == LocalTime.of(22, 40) })
+    }
+
+    @Test
     fun theTaskTabsOpen() {
         for (screen in listOf("TODAY", "ROUTINES", "PLAN")) {
             val intent = Intent(context, MainActivity::class.java).putExtra("screen", screen)

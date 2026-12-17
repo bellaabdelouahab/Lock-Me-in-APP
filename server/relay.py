@@ -502,12 +502,20 @@ async def _tasks_today() -> list[dict]:
     zone = ZoneInfo(TASKS_ZONE)
     today = datetime.now(zone).date()
     out = []
+    try:
+        import tasks as _ts
+        insist = _ts.insist_ids()
+    except Exception:
+        insist = set()
     for t in await _tasks_call("today", {}) or []:
         due = t.get("due")
         if not due or t.get("done") or datetime.fromisoformat(due.replace("Z", "+00:00")).astimezone(zone).date() != today:
             continue
+        labels = list(t.get("labels") or [])
+        if t["id"] in insist and "prompt" not in labels:
+            labels.append("prompt")  # marked for the full-screen prompt on the phone's task screen
         out.append({"id": t["id"], "title": t.get("title", ""), "due": due, "priority": t.get("priority") or 0,
-                    "labels": t.get("labels") or [], "description": (t.get("description") or "")[:2000]})
+                    "labels": labels, "description": (t.get("description") or "")[:2000]})
     return out
 
 

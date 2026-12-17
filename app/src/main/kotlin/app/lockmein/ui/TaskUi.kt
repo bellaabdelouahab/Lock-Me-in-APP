@@ -107,8 +107,10 @@ fun NowCard(item: Today.NowItem, now: ZonedDateTime, started: Boolean, floorDone
         else -> ""
     }.replaceFirstChar { it.uppercase() }
     val tag = when {
+        t.isAnchor && started -> "ANCHOR · ON IT"
         t.isAnchor -> "ANCHOR"
-        fired && !started -> "STILL ON IT?"
+        started -> "ON IT"
+        fired -> "STILL ON IT?"
         else -> "NOW"
     }
     val whenText = item.at?.let { at ->
@@ -380,7 +382,7 @@ fun TaskSheets(sheet: TaskSheet?, data: DayData?, now: ZonedDateTime, onClose: (
                     Text(Today.shortTitle(task!!), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     TimePick(slots) { time -> TaskRepo.act(context, task.id, "retime", time = time); onClose() }
                 }
-                is TaskSheet.NotNow -> NotNowSheet(task!!, slots, onClose)
+                is TaskSheet.NotNow -> NotNowSheet(task!!, slots, onClose, open)
                 is TaskSheet.Drop -> {
                     var why by remember { mutableStateOf("") }
                     Text("Drop it", style = MaterialTheme.typography.titleLarge)
@@ -445,36 +447,38 @@ private fun ClockDialog(initial: LocalTime, onDismiss: () -> Unit, onSet: (Local
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun NotNowSheet(task: DayTask, slots: List<LocalTime>, onClose: () -> Unit) {
+private fun NotNowSheet(task: DayTask, slots: List<LocalTime>, onClose: () -> Unit, open: (TaskSheet) -> Unit) {
+    // 2026-12-17, after his test: the reason is optional and never decides the time; "when" is its own question (a time later
+    // today, or tomorrow at the same time); not wanting it any more is a Drop, not a Not now.
     val context = LocalContext.current
     var reason by remember { mutableStateOf<String?>(null) }
     var words by remember { mutableStateOf("") }
+    val reasons = listOf("no_time" to "No time now", "blocked" to "Blocked", "other" to "Other")
     Text("Not now", style = MaterialTheme.typography.titleLarge)
     Text(Today.shortTitle(task), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text("Why? (optional)", style = MaterialTheme.typography.titleSmall)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Today.REASONS.forEach { (key, label) ->
+        reasons.forEach { (key, label) ->
             val on = reason == key
             Text(label, style = MaterialTheme.typography.labelLarge,
                 color = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.clip(PillShape).background(if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh)
-                    .clickable { reason = key }.padding(horizontal = 14.dp, vertical = 10.dp))
+                    .clickable { reason = if (on) null else key }.padding(horizontal = 14.dp, vertical = 10.dp))
         }
     }
-    OutlinedTextField(words, { words = it.take(300) }, label = { Text(if (reason == "other") "In your words" else "In your words (optional)") },
-        modifier = Modifier.fillMaxWidth())
-    val ok = reason != null && (reason != "other" || words.isNotBlank())
-    if (reason == "not_today") {
-        Note(if (task.isDaily) "Skipped for today; it comes back tomorrow." else "It moves to tomorrow at the same time.")
-        PrimaryButton("Not today", enabled = ok) {
-            TaskRepo.act(context, task.id, "not_now", reason = reason, words = words.ifBlank { null }); onClose()
-        }
-    } else if (reason == "other" && words.isBlank()) {
-        Note("Write a few words first, then pick the time.")
-    } else if (reason != null) {
-        // O1: "Not now" always ends with a real time today, or "not today".
-        TimePick(slots, "Not now, ring at") { time ->
-            if (ok) { TaskRepo.act(context, task.id, "not_now", reason = reason, words = words.ifBlank { null }, time = time); onClose() }
-        }
+    if (reason != null) OutlinedTextField(words, { words = it.take(300) },
+        label = { Text(if (reason == "other") "In your words" else "In your words (optional)") }, modifier = Modifier.fillMaxWidth())
+    val ok = reason != "other" || words.isNotBlank()
+    if (!ok) { Note("Write a few words for Other."); return }
+    Text("When then?", style = MaterialTheme.typography.titleSmall)
+    TimePick(slots, "Ring me at") { time ->
+        TaskRepo.act(context, task.id, "not_now", reason = reason, words = words.ifBlank { null }, time = time); onClose()
+    }
+    SecondaryButton(if (task.isDaily) "Skip it today" else "Tomorrow, same time", onClick = {
+        TaskRepo.act(context, task.id, "not_now", reason = reason ?: "not_today", words = words.ifBlank { null }, tomorrow = true); onClose()
+    })
+    if (!task.isDaily) TextButton(onClick = { open(TaskSheet.Drop(task.id)) }) {
+        Text("I don't want it any more: drop it", color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -543,7 +547,8 @@ private fun DetailsSheet(task: DayTask, data: DayData, now: ZonedDateTime, onClo
             Text("Full-screen prompt", style = MaterialTheme.typography.bodyLarge)
             Text("Asks over any app in its window, like the anchor.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Switch(insist, { insist = it })
+        // The anchor and bedtime always ask (the prompt's own rule): the switch shows it and cannot turn it off.
+        Switch(insist || task.isAnchor || task.bedtime, { insist = it }, enabled = !task.isAnchor && !task.bedtime)
     }
     OutlinedTextField(notes, { notes = it.take(4000) }, label = { Text("Notes") }, minLines = 2, maxLines = 6, modifier = Modifier.fillMaxWidth())
     val changed = title != task.title || floor != task.floor || place != task.place || insist != task.insist
