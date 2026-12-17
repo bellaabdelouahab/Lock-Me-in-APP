@@ -161,7 +161,20 @@ private fun LockApp(requested: String?) {
                 "REMOTE", "MCP" -> Screen.REMOTE
                 else -> Screen.entries.firstOrNull { it.name.equals(name, ignoreCase = true) }
             }
-        } ?: ConfigStore(context).let { if (!it.protectionActive) Screen.SETUP else if (it.setupComplete) Screen.TODAY else Screen.HOME }
+        } ?: ConfigStore(context).let {
+            // Safety net: if the task screen did not last 5 s the last time it opened first (a crash), open the lock's home
+            // instead, so Requests and Friend's code stay in reach. It goes back to Today after a good start.
+            val prefs = context.getSharedPreferences("lock_start", android.content.Context.MODE_PRIVATE)
+            val crashed = prefs.getBoolean("today_opening", false)
+            if (crashed) prefs.edit().putBoolean("today_opening", false).commit()
+            if (!it.protectionActive) Screen.SETUP else if (it.setupComplete && !crashed) Screen.TODAY else Screen.HOME
+        }
+    }
+    if (first == Screen.TODAY) LaunchedEffect(Unit) {
+        val prefs = context.getSharedPreferences("lock_start", android.content.Context.MODE_PRIVATE)
+        prefs.edit().putBoolean("today_opening", true).commit()
+        kotlinx.coroutines.delay(5_000)
+        prefs.edit().putBoolean("today_opening", false).commit()
     }
 
     var screen by rememberSaveable { mutableStateOf(first) }

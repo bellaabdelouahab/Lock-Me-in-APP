@@ -334,7 +334,7 @@ fun TaskSheets(sheet: TaskSheet?, data: DayData?, now: ZonedDateTime, onClose: (
         is TaskSheet.Drop -> data.tasks.firstOrNull { it.id == sheet.id }
         is TaskSheet.Add -> sheet.pickId?.let { id -> data.tasks.firstOrNull { it.id == id } }
     }
-    if (sheet !is TaskSheet.Add && task == null) { onClose(); return }
+    if (sheet !is TaskSheet.Add && task == null) { androidx.compose.runtime.LaunchedEffect(sheet) { onClose() }; return }
     val plan = remember(data, now) { Today.plan(data, now) }
     val slots = remember(plan, now) { Today.freeSlots(plan.line.map { it.second }, now) }
     ModalBottomSheet(onDismissRequest = onClose, sheetState = state, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
