@@ -91,6 +91,11 @@ class LockState(context: Context) {
         get() = app.lockmein.core.BankPause.decode(prefs.getString(BANK_PAUSE, null))
         set(value) { prefs.edit().apply { if (value == null) remove(BANK_PAUSE) else putString(BANK_PAUSE, value.encode()) }.commit() }
 
+    /** The Saturday night bank's night (spec of 2026-12-19): started when, minutes used, how it ended. */
+    var nightBank: app.lockmein.core.NightBankState?
+        get() = app.lockmein.core.NightBankState.decode(prefs.getString(NIGHT_BANK, null))
+        set(value) { prefs.edit().apply { if (value == null) remove(NIGHT_BANK) else putString(NIGHT_BANK, value.encode()) }.commit() }
+
     /** A bank app whose pause hit the cap: no new pause for it until another app has been in front. */
     var bankCapped: String?
         get() = prefs.getString(BANK_CAPPED, null)
@@ -228,6 +233,7 @@ class LockState(context: Context) {
         const val FILTER_DOWN = "filter_down"
         const val FILTER_DOWN_SINCE = "filter_down_since"
         const val BANK_PAUSE = "bank_pause"
+        const val NIGHT_BANK = "night_bank"
         const val BANK_CAPPED = "bank_capped"
         const val DOWN_FOR_BANK = "down_for_bank"
         const val DEV_OFF_FOR_BANK = "dev_off_for_bank"

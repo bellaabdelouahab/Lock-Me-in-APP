@@ -77,6 +77,7 @@ private enum class SettingsDialog {
     DNS,
     BROWSER,
     NIGHT_START,
+    NIGHT_BANK,
     WEEKLY_WINDOW,
     LOCATION,
     UPDATES,
@@ -149,6 +150,15 @@ fun SettingsScreen(onBack: () -> Unit) {
                 title = "Night starts",
                 value = current.nightStart,
                 onClick = { activeDialog = SettingsDialog.NIGHT_START },
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            val bank = current.nightBank
+            SettingsItem(
+                icon = Icons.Filled.NightsStay,
+                title = "Saturday night bank",
+                value = if (!bank.enabled) "Off" else "${bank.minutes} min of ${bank.apps.joinToString(", ") { inventory.label(it).ifBlank { it } }}, " +
+                    "${bank.days.joinToString(", ") { it.lowercase().replaceFirstChar(Char::uppercase) }} nights, until ${bank.hardEnd}",
+                onClick = { activeDialog = SettingsDialog.NIGHT_BANK },
             )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             SettingsItem(
@@ -433,6 +443,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                 },
             )
         }
+        SettingsDialog.NIGHT_BANK -> NightBankDialog(current, onDismiss = { activeDialog = SettingsDialog.NONE }) { save(it) }
         SettingsDialog.NIGHT_START -> {
             var timeText by remember { mutableStateOf(current.nightStart) }
             AlertDialog(

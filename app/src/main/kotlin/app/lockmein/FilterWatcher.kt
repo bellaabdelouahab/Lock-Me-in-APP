@@ -73,6 +73,8 @@ class FilterWatcher : Service() {
     private val pauseTick = object : Runnable {
         override fun run() {
             if (LockState(this@FilterWatcher).bankPause != null) passWorker.execute { runCatching { BankPauses.tick(this@FilterWatcher) } }
+            // The Saturday night bank counts to the second while a night runs (spec of 2026-12-19).
+            if (NightBanks.running(this@FilterWatcher)) passWorker.execute { runCatching { NightBanks.tick(this@FilterWatcher) } }
             main.postDelayed(this, 1_000L)
         }
     }

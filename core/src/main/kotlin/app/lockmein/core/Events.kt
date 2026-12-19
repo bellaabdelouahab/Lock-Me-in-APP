@@ -97,6 +97,17 @@ enum class EventKind {
 
     /** The task prompts paused for 2 hours from the overlay (once a day); the detail holds the reason. */
     TASK_PROMPT_PAUSED,
+
+    /** The Saturday night bank (spec of 2026-12-19). Each detail: "used N min, M min left". */
+    BANK_STARTED,
+    /** A bank app left the screen (another app, the screen off): the count stops. */
+    BANK_PAUSED,
+    /** A bank app is on screen again: the count goes on. */
+    BANK_RESUMED,
+    /** The minutes ran out: the bank apps closed for the night. */
+    BANK_EXHAUSTED,
+    /** The hard end came (or the bank was turned off) with minutes left: the bank apps closed. */
+    BANK_HARD_END,
 }
 
 data class LockEvent(val at: Instant, val kind: EventKind, val detail: String = "")

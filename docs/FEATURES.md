@@ -283,6 +283,21 @@ app switches the tracked services that are on off; leaving it for an app not cho
 same for the bank apps. A switch cut short (app killed, phone restarted) is undone on the watcher's next beat. The filter's own
 service is never listed. Needs the WRITE_SECURE_SETTINGS adb grant; without it nothing is switched. Logged as ACCESS_SWITCH.
 
+### 3.27 Saturday night bank (spec of 2026-12-19, D-2026-12-19-2)
+
+Settings block `nightBank` (enabled, days, minutes, apps, hardEnd, warnAtMinutesLeft); off by default, so turning it on is a
+request through the change gate. On a bank night, from the night start to the hard end, Home shows "Use Saturday bank": one tap
+lifts the night rule for the bank apps only (nothing else: window, blocked, filter-closed apps stay closed). The minutes count
+only while a bank app is on screen with the phone unlocked, every second on the elapsed clock; the hard end goes by the network
+clock. A notification at `warnAtMinutesLeft` and 5 minutes before the hard end. At 0 or at the hard end the apps close, the
+phone goes home if one is in front, and the bank cannot start again that night. Unused minutes are lost.
+Never bank apps (refused on save, here and through the MCP): browsers (known and any app opening web links), video and photo
+apps, YouTube and variants, Instagram, Facebook, TikTok, Telegram, Claude, window apps, blocked apps.
+Stricter (off, fewer minutes, earlier end, fewer nights or apps) is instant; looser is a request. The MCP `change_setting` takes
+`night_bank_*` (or `nightBank.*`). Events BANK_STARTED, BANK_PAUSED, BANK_RESUMED, BANK_EXHAUSTED, BANK_HARD_END ("used N min,
+M min left"); `day_scores` bank_used_minutes, bank_started_at, bank_ended_at, bank_end_reason; `morning_brief` bed.bank with the
+22:00 to 04:00 minutes split; `weekly_report` one line per bank night. Rules tested in core (NightBankTest).
+
 ## 9. What is not built
 
 - **Screen check** (always-on detection of explicit, suggestive or drawn ecchi content, black screen, go back, log, suspend after 3 flags in 10 minutes, fail closed on social apps and browsers). Designed, not built. Needs a model choice and tuning on the phone. It cannot be tested in the cloud.

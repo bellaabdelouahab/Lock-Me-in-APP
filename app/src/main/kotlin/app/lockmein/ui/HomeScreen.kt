@@ -245,6 +245,9 @@ private fun DashboardView(config: LockConfig, state: LockState, owner: Boolean) 
         }
     }
 
+    // The Saturday night bank, only on a bank night (spec of 2026-12-19).
+    if (store.protectionActive) NightBankCard(config)
+
     // 3. The three things done most.
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         QuickAction(Modifier.weight(1f), Icons.Filled.Apps, "App rules") { navigate(Screen.LISTS) }

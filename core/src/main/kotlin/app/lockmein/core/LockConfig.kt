@@ -87,6 +87,8 @@ data class LockConfig(
     val longitude: Double = -9.5981,
     val sunAngleDegrees: Double = 19.0,
     val fajrOffsetMinutes: Int = 0,
+    /** The Saturday night bank (spec of 2026-12-19): off until a request turns it on. */
+    val nightBank: NightBankConfig = NightBankConfig(),
 ) {
     fun scheduleConfig() = ScheduleConfig(
         nightStart = LocalTime.parse(nightStart),
@@ -152,6 +154,7 @@ object ConfigRules {
         if (config.filterPornHentaiThreshold !in 0.05f..1.0f || config.filterSexyThreshold !in 0.05f..1.0f || config.filterAnimeThreshold !in 0.05f..1.0f || config.filterSeductiveThreshold !in 0.05f..1.0f) add("The filter thresholds must be between 0.05 and 1.0.")
         if (config.filterAppOffsets.values.any { it.isNaN() || it !in -MAX_APP_OFFSET..MAX_APP_OFFSET }) add("A per-app filter setting must be between -0.3 and 0.3.")
         config.filterJudge?.problem()?.let(::add)
+        addAll(NightBank.problems(config))
         if (config.allowedBrowser != null && config.allowedBrowser in config.alwaysBlocked) add("The allowed browser cannot also be blocked.")
         if (config.allowedBrowser != null && config.allowedBrowser in config.windowApps) add("The allowed browser cannot also be a window app.")
     }

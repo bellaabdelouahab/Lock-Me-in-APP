@@ -77,7 +77,13 @@ class RemoteCommands(private val context: Context) {
                 val promptDays = (minOf(days, 14L) downTo 1L).map { today.minusDays(it) }
                 val history = TaskPromptHistory.all(context)
                 val prompts = "\n\n" + app.lockmein.core.TaskPromptDay.text(promptDays.map { app.lockmein.core.TaskPromptDay.of(it, history) })
-                JsonPrimitive(Reports.week(events.read(), now, Duration.ofDays(days)).toText(zone) + falseText + table + prompts + starts)
+                // Spec of 2026-12-19: one line per week for the Saturday night bank, once it is on or was used.
+                val all = events.read()
+                val bankDays = (days downTo 1L).map { today.minusDays(it) }.filter { app.lockmein.core.NightBank.DAYS[it.dayOfWeek.value - 1] in manager.config().nightBank.days }
+                val bankUses = bankDays.map { it to app.lockmein.core.NightBank.summary(all, it, zone) }
+                val bankText = if (!manager.config().nightBank.enabled && bankUses.all { it.second == null }) "" else "\n\nSaturday bank: " +
+                    bankUses.joinToString("; ") { (d, b) -> if (b == null) "$d not used" else "$d used, ${b.usedMinutes} min, ${b.endReason ?: "running"}" }
+                JsonPrimitive(Reports.week(all, now, Duration.ofDays(days)).toText(zone) + falseText + table + prompts + bankText + starts)
             }
             "events" -> {
                 val kind = s("kind")?.let { EventKind.valueOf(it.uppercase()) }
@@ -313,6 +319,12 @@ class RemoteCommands(private val context: Context) {
             })
             // Spec of 2026-12-06: was the anchor's prompt answered, and how.
             val anchorDay = app.lockmein.core.TaskPromptDay.of(day, TaskPromptHistory.on(context, day))
+            // Spec of 2026-12-19: the Saturday night bank started this evening, if it was used.
+            val bank = app.lockmein.core.NightBank.summary(events.read(), day, zone)
+            put("bank_used_minutes", bank?.usedMinutes)
+            put("bank_started_at", bank?.startedAt?.let { hms.format(it.atZone(zone)) })
+            put("bank_ended_at", bank?.endedAt?.let { hms.format(it.atZone(zone)) })
+            put("bank_end_reason", bank?.endReason)
             put("anchor_prompt_answered", anchorDay.anchorAnswered)
             put("anchor_prompt_answer", anchorDay.anchorAnswer)
             put("usage_log_starts", log.firstDay()?.toString())
@@ -389,6 +401,15 @@ class RemoteCommands(private val context: Context) {
                 put("screen_min_22_04", d.screenMinutes22To04)
                 put("apps_22_04", buildJsonArray { d.apps22To04.take(5).forEach { a -> add(buildJsonObject { put("app", name(a.pkg)); put("min", Math.round(a.millis / 6_000.0) / 10.0) }) } })
                 put("last_screen_off_before_04", t(night.lastScreenOff))
+                // Spec of 2026-12-19: the bank night in one line, and the 22:00 to 04:00 minutes split into the bank's and the rest.
+                app.lockmein.core.NightBank.summary(events.read(), day, zone)?.let { b ->
+                    val bankApps = config.nightBank.apps.toSet()
+                    val bankMin = Math.round(d.apps22To04.filter { it.pkg in bankApps }.sumOf { it.millis } / 60_000.0)
+                    put("bank", "Saturday bank: ${b.usedMinutes} min used, from ${t(b.startedAt)}" +
+                        (b.endedAt?.let { " to ${t(it)} (${b.endReason})" } ?: ", still running"))
+                    put("screen_min_22_04_bank", bankMin)
+                    put("screen_min_22_04_other", (d.screenMinutes22To04 - bankMin).coerceAtLeast(0))
+                }
                 put("first_unlock_after", t(night.firstUnlockAfter))
                 capped(this, "night_wakes", night.wakes) { w ->
                     buildJsonObject { put("at", t(w.at)); put("min", Math.round(w.millis / 60_000.0)); put("apps", buildJsonArray { w.apps.take(5).forEach { add(JsonPrimitive(name(it))) } }) }

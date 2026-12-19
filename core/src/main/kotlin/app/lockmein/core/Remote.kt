@@ -10,7 +10,16 @@ object RemoteSettings {
         "dns_host", "allowed_browser", "night_start", "window_day", "window_start", "window_end", "loosen_wait_days",
         "latitude", "longitude", "sun_angle", "fajr_offset_minutes",
         "filter_porn_hentai", "filter_sexy", "filter_anime", "filter_seductive", "filter_seductive_live",
+        "night_bank_enabled", "night_bank_days", "night_bank_minutes", "night_bank_apps", "night_bank_hard_end", "night_bank_warn_at_minutes_left",
     )
+
+    /** "nightBank.minutes" (the settings block's own names) and "night_bank_minutes" both work. */
+    private fun canonical(field: String): String {
+        val f = field.trim()
+        if (!f.startsWith("nightBank.")) return f
+        val key = f.removePrefix("nightBank.").replace(Regex("([A-Z])")) { "_" + it.value.lowercase() }
+        return "night_bank_$key"
+    }
 
     /** @throws IllegalArgumentException with a plain message for an unknown field or a value that is not one. */
     fun apply(c: LockConfig, field: String, value: String): LockConfig {
@@ -18,7 +27,16 @@ object RemoteSettings {
         fun f() = requireNotNull(v.toFloatOrNull()) { "$field needs a number" }
         fun d() = requireNotNull(v.toDoubleOrNull()) { "$field needs a number" }
         fun i() = requireNotNull(v.toIntOrNull()) { "$field needs a whole number" }
-        val updated = when (field) {
+        fun list() = v.split(',', ' ', ';').map { it.trim().removeSurrounding("\"") }.filter { it.isNotEmpty() }
+        fun b() = requireNotNull(v.lowercase().toBooleanStrictOrNull()) { "$field needs true or false" }
+        val bank = c.nightBank
+        val updated = when (canonical(field)) {
+            "night_bank_enabled" -> c.copy(nightBank = bank.copy(enabled = b()))
+            "night_bank_days" -> c.copy(nightBank = bank.copy(days = list().map { it.uppercase().take(3) }))
+            "night_bank_minutes" -> c.copy(nightBank = bank.copy(minutes = i()))
+            "night_bank_apps" -> c.copy(nightBank = bank.copy(apps = list()))
+            "night_bank_hard_end" -> c.copy(nightBank = bank.copy(hardEnd = v))
+            "night_bank_warn_at_minutes_left" -> c.copy(nightBank = bank.copy(warnAtMinutesLeft = i()))
             "dns_host" -> c.copy(dnsHost = v)
             "allowed_browser" -> c.copy(allowedBrowser = v.takeUnless { it.isEmpty() || it.equals("none", true) })
             "night_start" -> c.copy(nightStart = v)

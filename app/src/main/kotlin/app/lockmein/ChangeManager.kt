@@ -373,13 +373,20 @@ class ChangeManager(private val context: Context) {
     /** Saves changed settings (DNS host, browser, rhythm, location). When locked, recorded as request. */
     fun saveSettings(updated: LockConfig, now: Instant = TrustedClock(context).now()): Outcome {
         ConfigRules.problems(updated).firstOrNull()?.let { return Outcome.Refused(it) }
+        // Spec of 2026-12-19 rule 7: the phone's own browsers, video and photo apps are never bank apps either.
+        if (updated.nightBank.apps.isNotEmpty()) {
+            val extra = NightBanks.deviceRefused(context)
+            updated.nightBank.apps.firstNotNullOfOrNull { app.lockmein.core.NightBank.refused(it, updated, extra) }?.let { return Outcome.Refused(it) }
+        }
         if (locked) {
             if (config() == updated) return Outcome.Done("Nothing changed.")
             // A stricter screen filter is tightening, which is instant (spec v3.1 rule 2).
-            if (app.lockmein.core.FilterTighten.onlyTightens(config(), updated)) {
+            if (app.lockmein.core.Tighten.onlyTightens(config(), updated)) {
+                val what = if (updated.nightBank != config().nightBank) "Night bank" else "Screen filter"
                 store.save(updated)
-                events.add(EventKind.TIGHTENED, "Screen filter made stricter", now)
+                events.add(EventKind.TIGHTENED, "$what made stricter", now)
                 FilterService.instance?.reloadConfig()
+                if (what == "Night bank") PolicyRunner(context).runIfActive(now)
                 return Outcome.Done("Saved. Stricter takes effect at once.")
             }
             val req = ChangeRequest(RequestKind.SETTINGS, "", now.toEpochMilli(), settings = updated, base = config())

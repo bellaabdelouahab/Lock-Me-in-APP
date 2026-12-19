@@ -46,7 +46,11 @@ class PolicyRunner(private val context: Context) {
         val schedule = Rules.schedule(config)
         state.noteInstalled(DeviceInventory(context).read().installed).forEach { events.add(EventKind.APP_QUARANTINED, it, now) }
 
+        // The night bank first, so a bank that ran out or reached its hard end is closed by this very pass.
+        runCatching { NightBanks.tick(context, now, fromPass = true) }
         val plan = planFor(config, now)
+        val bankApps = config.nightBank.apps.toSet()
+        if (plan.suspended.intersect(bankApps).isNotEmpty() && FilterService.foregroundNow in bankApps) sendHomeIfForeground(bankApps)
 
         // Before suspending window apps outside the daily window, send the user home if one is in foreground
         val willSuspendWindowApps = plan.suspended.intersect(config.windowApps)
@@ -66,6 +70,7 @@ class PolicyRunner(private val context: Context) {
             add(now.plus(CHECK_EVERY))
             addAll(state.unblocks(now).values.filter { it.isAfter(now) })
             addAll(state.filterBlocked(now).values.filter { it.isAfter(now) })
+            addAll(NightBanks.alarms(context, config, now))
         }
         val next = candidates.min()
         scheduleAt(next, now)
@@ -128,6 +133,7 @@ class PolicyRunner(private val context: Context) {
                 temporarilyAllowed = state.unblocks(now).keys,
                 filterBlocked = state.filterBlocked(now).keys,
                 filterServiceEnabled = filterServiceEnabled,
+                nightBankOpen = NightBanks.openNow(context, config, now),
             ),
             dailyWindowOpen = dailyWindowOpen,
         )

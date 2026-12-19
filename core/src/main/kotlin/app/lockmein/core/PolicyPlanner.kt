@@ -50,6 +50,8 @@ data class Inventory(
     val filterBlocked: Set<String> = emptySet(),
     /** Whether the screen filter accessibility service is enabled. If false, watched apps are suspended. */
     val filterServiceEnabled: Boolean = true,
+    /** The night bank's apps while it runs (spec of 2026-12-19): they skip the night rule only, nothing else. */
+    val nightBankOpen: Set<String> = emptySet(),
 )
 
 data class PolicyPlan(
@@ -110,7 +112,7 @@ class PolicyPlanner(private val rules: AppRules, private val privateDnsHost: Str
         val otherBrowsers = ((rules.browsers + KnownBrowsers.ALL) - setOfNotNull(rules.allowedBrowser) - secured - inventory.approvedBrowsers).intersect(managed)
         val quarantined = inventory.quarantined.intersect(managed)
         val window = if (!dailyWindowOpen) rules.windowApps.intersect(managed) else emptySet()
-        val nightOnly = if (phase == Phase.NIGHT) rules.nightClosed.intersect(managed) else emptySet()
+        val nightOnly = if (phase == Phase.NIGHT) (rules.nightClosed - inventory.nightBankOpen).intersect(managed) else emptySet()
         val blocked = rules.alwaysBlocked.intersect(managed)
         val filterBlocked = inventory.filterBlocked.intersect(managed)
         // A secured browser is open only because the filter watches it: with the filter off it closes like any watched app.
